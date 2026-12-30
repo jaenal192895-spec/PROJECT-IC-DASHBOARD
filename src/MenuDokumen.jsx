@@ -3,7 +3,7 @@ import { supabase } from './supabase';
 import * as XLSX from 'xlsx';
 import {
   FileText, Upload, RefreshCw, ExternalLink, Trash2,
-  FileSpreadsheet, Store, Search
+  FileSpreadsheet, Store, Search, X
 } from 'lucide-react';
 
 export default function MenuDokumen() {
@@ -14,6 +14,8 @@ export default function MenuDokumen() {
   const [tabKategori, setTabKategori] = useState('Berita Acara SO');
   const [judul, setJudul] = useState('');
   const [selectedToko, setSelectedToko] = useState('');
+  const [searchTokoInput, setSearchTokoInput] = useState('');
+  const [showTokoDropdown, setShowTokoDropdown] = useState(false);
   const [keterangan, setKeterangan] = useState('');
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -46,6 +48,9 @@ export default function MenuDokumen() {
     loadData();
   }, []);
 
+  const formatLabelToko = (cab) =>
+    cab ? `${cab.kode_toko ? `${cab.kode_toko} - ` : ''}${cab.nama_cabang}` : '';
+
   const deteksiCabangOtomatis = (teksGabungan) => {
     if (!teksGabungan || masterCabang.length === 0) return null;
     const upper = teksGabungan.toUpperCase();
@@ -63,7 +68,10 @@ export default function MenuDokumen() {
     if (picked.length > 0 && !selectedToko) {
       const gabunganNamaFile = picked.map(f => f.name.replace(/[_-]/g, ' ')).join(' ');
       const cocok = deteksiCabangOtomatis(`${judul} ${gabunganNamaFile}`);
-      if (cocok) setSelectedToko(cocok.nama_cabang);
+      if (cocok) {
+        setSelectedToko(cocok.nama_cabang);
+        setSearchTokoInput(formatLabelToko(cocok));
+      }
     }
   };
 
@@ -71,8 +79,29 @@ export default function MenuDokumen() {
     setJudul(val);
     if (!selectedToko) {
       const cocok = deteksiCabangOtomatis(val);
-      if (cocok) setSelectedToko(cocok.nama_cabang);
+      if (cocok) {
+        setSelectedToko(cocok.nama_cabang);
+        setSearchTokoInput(formatLabelToko(cocok));
+      }
     }
+  };
+
+  const cabangFilteredDropdown = masterCabang.filter((c) => {
+    const q = searchTokoInput.trim().toLowerCase();
+    if (!q) return true;
+    const label = formatLabelToko(c).toLowerCase();
+    return label.includes(q);
+  });
+
+  const pilihCabangDariSearch = (cab) => {
+    if (!cab) {
+      setSelectedToko('');
+      setSearchTokoInput('');
+    } else {
+      setSelectedToko(cab.nama_cabang);
+      setSearchTokoInput(formatLabelToko(cab));
+    }
+    setShowTokoDropdown(false);
   };
 
   const parseLampiran = (item) => {
@@ -149,6 +178,7 @@ export default function MenuDokumen() {
       alert(`Berhasil mengunggah ${uploadedUrls.length} file ke "${judulFinal}"!`);
       setJudul('');
       setSelectedToko('');
+      setSearchTokoInput('');
       setKeterangan('');
       setFiles([]);
       loadData();
@@ -281,22 +311,72 @@ export default function MenuDokumen() {
             />
           </div>
 
-          <div style={{ marginBottom: '12px' }}>
+          <div style={{ marginBottom: '12px', position: 'relative' }}>
             <label style={{ display: 'block', fontSize: '11.5px', fontWeight: '700', color: '#475569', marginBottom: '4px' }}>
-              Cabang / Toko (Otomatis dari Master Source)
+              Cabang / Toko (Ketik Nama atau Kode Toko)
             </label>
-            <select
-              value={selectedToko}
-              onChange={e => setSelectedToko(e.target.value)}
-              style={{ width: '100%', padding: '9px 12px', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '13px', fontWeight: '600', background: selectedToko ? '#f0fdf4' : '#fff' }}
-            >
-              <option value="">-- Otomatis Deteksi / Umum (Non-Cabang) --</option>
-              {masterCabang.map((c, idx) => (
-                <option key={idx} value={c.nama_cabang}>
-                  {c.kode_toko ? `${c.kode_toko} - ` : ''}{c.nama_cabang}
-                </option>
-              ))}
-            </select>
+            <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0 10px', background: selectedToko ? '#f0fdf4' : '#fff' }}>
+              <Search size={14} color={selectedToko ? '#16a34a' : '#94a3b8'} />
+              <input
+                type="text"
+                placeholder="Ketik cari cabang (atau kosongkan utk Umum)..."
+                value={searchTokoInput}
+                onFocus={() => setShowTokoDropdown(true)}
+                onBlur={() => setTimeout(() => setShowTokoDropdown(false), 180)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchTokoInput(val);
+                  setShowTokoDropdown(true);
+                  if (selectedToko) setSelectedToko('');
+                }}
+                style={{ width: '100%', padding: '9px 8px', border: 'none', outline: 'none', background: 'transparent', fontSize: '13px', fontWeight: selectedToko ? '700' : '500', color: '#0f172a' }}
+              />
+              {(searchTokoInput || selectedToko) && (
+                <button
+                  type="button"
+                  onClick={() => pilihCabangDariSearch(null)}
+                  title="Hapus pilihan cabang"
+                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b', display: 'flex', alignItems: 'center', padding: '2px' }}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            {showTokoDropdown && (
+              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 30, marginTop: '4px', maxHeight: '210px', overflowY: 'auto', background: '#fff', border: '1px solid #cbd5e1', borderRadius: '8px', boxShadow: '0 10px 20px rgba(0,0,0,0.1)' }}>
+                <div
+                  onMouseDown={() => pilihCabangDariSearch(null)}
+                  style={{ padding: '8px 12px', fontSize: '12.5px', color: '#475569', fontStyle: 'italic', cursor: 'pointer', borderBottom: '1px solid #f1f5f9', background: '#f8fafc' }}
+                >
+                  -- Otomatis Deteksi / Umum (Non-Cabang) --
+                </div>
+                {cabangFilteredDropdown.length === 0 ? (
+                  <div style={{ padding: '10px 12px', fontSize: '12.5px', color: '#94a3b8', textAlign: 'center' }}>
+                    Cabang tidak ditemukan
+                  </div>
+                ) : (
+                  cabangFilteredDropdown.map((c, idx) => {
+                    const aktif = selectedToko === c.nama_cabang;
+                    return (
+                      <div
+                        key={idx}
+                        onMouseDown={() => pilihCabangDariSearch(c)}
+                        style={{
+                          padding: '8px 12px', fontSize: '12.5px', cursor: 'pointer',
+                          fontWeight: aktif ? '700' : '500',
+                          background: aktif ? '#eff6ff' : '#fff',
+                          color: aktif ? '#1d4ed8' : '#0f172a',
+                          borderBottom: '1px solid #f8fafc'
+                        }}
+                      >
+                        {formatLabelToko(c)}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
           <div style={{ marginBottom: '12px' }}>

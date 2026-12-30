@@ -1,332 +1,401 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from './supabase';
 import {
-  Building2, CheckCircle2, MapPin, UserCheck, Award,
-  AlertTriangle, Clock, RefreshCw, Search, AlertCircle
+  Building2,
+  CheckCircle2,
+  MapPin,
+  UserCheck,
+  Award,
+  AlertTriangle,
+  Clock,
+  RefreshCw,
+  Search,
 } from 'lucide-react';
 
 export default function MenuDashboard() {
-  const [cabang, setCabang] = useState([]);
-  const [jadwal, setJadwal] = useState([]);
-  const [hasil, setHasil] = useState([]);
-  const [selectedTokos, setSelectedTokos] = useState([]);
-  const [filterPeriode, setFilterPeriode] = useState('ALL');
+  const [masterCabang, setMasterCabang] = useState([]);
+  const [jadwalSO, setJadwalSO] = useState([]);
+  const [hasilSO, setHasilSO] = useState([]);
+  const [selectedPeriode, setSelectedPeriode] = useState('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
   const [filterJenis, setFilterJenis] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [search, setSearch] = useState('');
+  const [selectedIds, setSelectedIds] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  const loadData = async () => {
+  const loadDashboardData = async () => {
     setLoading(true);
-    const { data: dCabang } = await supabase.from('master_cabang').select('*').order('nama_cabang', { ascending: true });
-    const { data: dJadwal } = await supabase.from('jadwal_so').select('*').order('tanggal_plan', { ascending: true });
+    try {
+      const [{ data: cabData }, { data: jadData }, { data: hasData }] = await Promise.all([
+        supabase.from('master_cabang').select('*').order('kode_toko', { ascending: true }),
+        supabase.from('jadwal_so').select('*').order('tanggal_plan', { ascending: true }),
+        supabase.from('hasil_so').select('*').limit(10000),
+      ]);
 
-    let allHasil = [];
-    for (let i = 0; i < 6; i++) {
-      const { data } = await supabase.from('hasil_so').select('*').range(i * 1000, i * 1000 + 999);
-      if (data && data.length > 0) {
-        allHasil = [...allHasil, ...data];
-        if (data.length < 1000) break;
-      } else break;
-    }
+      const listCab = cabData || [];
+      const listJad = jadData || [];
+      const listHas = hasData || [];
 
-    if (dCabang) setCabang(dCabang);
-    if (dJadwal) {
-      setJadwal(dJadwal);
-      const allUniqueNames = [...new Set(dJadwal.map(j => (j.nama_toko || '').trim().toUpperCase()).filter(Boolean))];
-      setSelectedTokos(allUniqueNames);
+      setMasterCabang(listCab);
+      setJadwalSO(listJad);
+      setHasilSO(listHas);
+      setSelectedIds(listJad.map((j) => j.id));
+    } catch (err) {
+      console.error('Gagal memuat data dashboard:', err.message);
     }
-    setHasil(allHasil);
     setLoading(false);
   };
 
   useEffect(() => {
-    loadData();
+    loadDashboardData();
   }, []);
 
-  const jadwalAktif = filterPeriode === 'ALL' ? jadwal : jadwal.filter(j => j.periode === filterPeriode);
+  const periodeList = Array.from(
+    new Set([
+      ...jadwalSO.map((j) => j.periode).filter(Boolean),
+      ...hasilSO.map((h) => (h.tgl_upload || '').slice(0, 7)).filter((p) => p.length === 7),
+    ])
+  ).sort();
 
-  const filteredJadwal = jadwalAktif.filter(item => {
-    const mSearch = (item.nama_toko || '').toLowerCase().includes(search.toLowerCase()) || (item.kode_toko || '').toLowerCase().includes(search.toLowerCase());
-    const mJenis = filterJenis === 'ALL' ? true : (item.jenis_so || '').toLowerCase().includes(filterJenis.toLowerCase());
-    const mStatus = filterStatus === 'ALL' ? true : item.status === filterStatus;
-    return mSearch && mJenis && mStatus;
+  const jadwalFilteredPeriode = jadwalSO.filter(
+    (j) => selectedPeriode === 'ALL' || j.periode === selectedPeriode
+  );
+
+  // Kumpulan nama cabang yang sedang dicentang di tabel Monitoring
+  const jadwalTercentang = jadwalFilteredPeriode.filter((j) => selectedIds.includes(j.id));
+  const isAllChecked =
+    jadwalFilteredPeriode.length > 0 && jadwalTercentang.length === jadwalFilteredPeriode.length;
+
+  const setNamaTercentang = new Set(
+    jadwalTercentang.map((j) => (j.nama_toko || '').trim().toUpperCase()).filter(Boolean)
+  );
+
+  // Filter hasil_so berdasarkan periode DAN checkbox cabang yang dipilih
+  const hasilFiltered = hasilSO.filter((h) => {
+    const lolosPeriode = selectedPeriode === 'ALL' || (h.tgl_upload || '').startsWith(selectedPeriode);
+    const nama = (h.location || h.nama_toko || '').trim().toUpperCase();
+    const lolosCentang = isAllChecked ? true : setNamaTercentang.has(nama);
+    return lolosPeriode && lolosCentang;
   });
 
-  const visibleTokoKeys = [...new Set(filteredJadwal.map(j => (j.nama_toko || '').trim().toUpperCase()).filter(Boolean))];
-  const isAllSelected = visibleTokoKeys.length > 0 && visibleTokoKeys.every(k => selectedTokos.includes(k));
+  // 1. TOTAL CABANG
+  const totalCabang = masterCabang.length;
+  const countBoutique = masterCabang.filter((c) => (c.tipe_cabang || '').toUpperCase().includes('BOUTIQUE')).length;
+  const countDeptStore = masterCabang.filter((c) => (c.tipe_cabang || '').toUpperCase().includes('DEPT')).length;
+  const countWH = masterCabang.filter((c) => {
+    const tipe = (c.tipe_cabang || '').toUpperCase();
+    const nama = (c.nama_cabang || '').toUpperCase();
+    return tipe.includes('WH') || tipe.includes('WAREHOUSE') || nama.includes('WAREHOUSE');
+  }).length;
+
+
+  // Acuan Jenis SO (Visit SO vs Self SO) dari Jadwal SO
+  const mapJenisSOByNama = new Map();
+  const mapJenisSOByKode = new Map();
+  jadwalSO.forEach((j) => {
+    const namaKey = (j.nama_toko || '').trim().toUpperCase();
+    const kodeKey = (j.kode_toko || '').trim().toUpperCase();
+    const jenis = (j.jenis_so || 'Visit SO').trim();
+    if (namaKey) mapJenisSOByNama.set(namaKey, jenis);
+    if (kodeKey && kodeKey !== '-') mapJenisSOByKode.set(kodeKey, jenis);
+  });
+
+  // Kelompokkan cabang unik dari hasilFiltered
+  const cabangUploadMap = new Map();
+  hasilFiltered.forEach((row) => {
+    const nama = (row.location || row.nama_toko || '').trim();
+    const kode = (row.kode_toko || '').trim();
+    if (!nama || nama === '-') return;
+
+    const key = nama.toUpperCase();
+    if (!cabangUploadMap.has(key)) {
+      const jenisAcuan =
+        mapJenisSOByNama.get(key) ||
+        (kode && kode !== '-' ? mapJenisSOByKode.get(kode.toUpperCase()) : null) ||
+        'Visit SO';
+
+      cabangUploadMap.set(key, {
+        nama,
+        kode,
+        jenis_so: jenisAcuan,
+      });
+    }
+  });
+
+  const listCabangUploaded = Array.from(cabangUploadMap.values());
+
+  // 2. COMPLETED SO
+  const completedCount = listCabangUploaded.length;
+  const completedPct = totalCabang > 0 ? ((completedCount / totalCabang) * 100).toFixed(1) : '0.0';
+
+  // 3. VISIT SO RESULT
+  const visitUploadedCount = listCabangUploaded.filter((c) =>
+    c.jenis_so.toLowerCase().includes('visit')
+  ).length;
+  const visitPlannedCount = jadwalTercentang.filter((j) =>
+    (j.jenis_so || '').toLowerCase().includes('visit')
+  ).length;
+  const visitResultPct = totalCabang > 0 ? ((visitUploadedCount / totalCabang) * 100).toFixed(1) : '0.0';
+
+  // 4. SELF SO RESULT
+  const selfUploadedCount = listCabangUploaded.filter((c) =>
+    c.jenis_so.toLowerCase().includes('self')
+  ).length;
+  const selfPlannedCount = jadwalTercentang.filter((j) =>
+    (j.jenis_so || '').toLowerCase().includes('self')
+  ).length;
+  const selfResultPct = totalCabang > 0 ? ((selfUploadedCount / totalCabang) * 100).toFixed(1) : '0.0';
+
+  // 5. AVG SO RESULT (Total Gabungan Actual / System - sama persis dengan Menu Hasil)
+  const totalActualAll = hasilFiltered.reduce((sum, r) => sum + Number(r.actual ?? r.qty_actual ?? 0), 0);
+  const totalSystemAll = hasilFiltered.reduce((sum, r) => sum + Number(r.system ?? r.qty_system ?? 0), 0);
+  const avgAccuracyNum = totalSystemAll > 0 ? (totalActualAll / totalSystemAll) * 100 : null;
+
+  // 6. AVG DISCREPANCY (Total Gabungan Diff Value / Value - sama persis dengan Menu Hasil)
+  const totalValueAll = hasilFiltered.reduce((sum, r) => sum + Number(r.value ?? 0), 0);
+  const totalDiffValueAll = hasilFiltered.reduce((sum, r) => sum + Number(r.diff_value ?? 0), 0);
+  const avgDiscrepancyNum = totalValueAll > 0 ? (totalDiffValueAll / totalValueAll) * 100 : null;
+
+  // 7. UPCOMING PLAN
+  const upcomingPlanCount = jadwalTercentang.filter((j) =>
+    ['Planned', 'Plan'].includes((j.status || '').trim())
+  ).length;
+
+  const monitoringRows = jadwalFilteredPeriode.filter((row) => {
+    const matchSearch =
+      (row.nama_toko || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (row.kode_toko || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const matchJenis = filterJenis === 'ALL' || row.jenis_so === filterJenis;
+    const matchStatus = filterStatus === 'ALL' || row.status === filterStatus;
+    return matchSearch && matchJenis && matchStatus;
+  });
+
+  const namaTerjadwalSet = new Set(jadwalSO.map((j) => (j.nama_toko || '').trim().toUpperCase()));
+  const cabangBelumTerjadwal = masterCabang.filter(
+    (c) => !namaTerjadwalSet.has((c.nama_cabang || '').trim().toUpperCase())
+  );
+
+  const toggleSelectRow = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
 
   const toggleSelectAll = () => {
-    if (isAllSelected) {
-      setSelectedTokos(prev => prev.filter(k => !visibleTokoKeys.includes(k)));
+    if (isAllChecked) {
+      setSelectedIds([]);
     } else {
-      setSelectedTokos(prev => [...new Set([...prev, ...visibleTokoKeys])]);
+      setSelectedIds(jadwalFilteredPeriode.map((j) => j.id));
     }
   };
 
-  const toggleSelectToko = (namaToko) => {
-    const key = (namaToko || '').trim().toUpperCase();
-    setSelectedTokos(prev =>
-      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
-    );
-  };
-
-  const selectedSet = new Set(selectedTokos);
-  const allScheduledSet = new Set(jadwalAktif.map(j => (j.nama_toko || '').trim().toUpperCase()));
-  const isFullAllMode = allScheduledSet.size > 0 && allScheduledSet.size === selectedSet.size && [...allScheduledSet].every(k => selectedSet.has(k));
-
-  // Filter data KPI berdasarkan toko yang dicentang
-  const cabangTampil = isFullAllMode
-    ? cabang
-    : cabang.filter(c => selectedSet.has((c.nama_cabang || '').trim().toUpperCase()));
-
-  const jadwalTampil = jadwalAktif.filter(j => selectedSet.has((j.nama_toko || '').trim().toUpperCase()));
-  const hasilTampil = hasil.filter(h => selectedSet.has((h.nama_toko || '').trim().toUpperCase()));
-
-  const totalCabang = cabangTampil.length;
-  const countBoutique = cabangTampil.filter(c => (c.tipe_cabang || '').toUpperCase().includes('BOUTIQUE')).length;
-  const countDept = cabangTampil.filter(c => (c.tipe_cabang || '').toUpperCase().includes('DEPT')).length;
-  const countWh = cabangTampil.filter(c => (c.tipe_cabang || '').toUpperCase().includes('WAREHOUSE')).length;
-
-  const uniqueTokoHasil = [...new Set(hasilTampil.map(h => h.nama_toko).filter(Boolean))];
-  const completedSO = uniqueTokoHasil.length;
-  const pctCompleted = totalCabang > 0 ? ((completedSO / totalCabang) * 100).toFixed(1) : '0.0';
-
-  const visitJadwal = jadwalTampil.filter(j => (j.jenis_so || '').toLowerCase().includes('visit'));
-  const visitDone = visitJadwal.filter(j => j.status === 'Done').length;
-  const pctVisit = totalCabang > 0 ? ((visitDone / totalCabang) * 100).toFixed(1) : '0.0';
-
-  const selfJadwal = jadwalTampil.filter(j => (j.jenis_so || '').toLowerCase().includes('self'));
-  const selfDone = selfJadwal.filter(j => j.status === 'Done').length;
-  const pctSelf = totalCabang > 0 ? ((selfDone / totalCabang) * 100).toFixed(1) : '0.0';
-
-  const totalActual = hasilTampil.reduce((s, r) => s + Number(r.qty_fisik || 0), 0);
-  const totalSystem = hasilTampil.reduce((s, r) => s + Number(r.qty_sistem || 0), 0);
-  const accNum = totalSystem > 0 ? (totalActual / totalSystem) * 100 : 0;
-  const avgAccuracy = totalSystem > 0 ? `${accNum.toFixed(2)}%` : 'N/A';
-  const isAccGood = accNum >= 98;
-
-  const totalValueUnitAll = hasilTampil.reduce((s, r) => s + Number(r.harga_satuan || 0), 0);
-  const totalNetDiffValue = hasilTampil.reduce((s, r) => {
-    const d = Number(r.qty_fisik || 0) - Number(r.qty_sistem || 0);
-    const v = Number(r.harga_satuan || 0);
-    return s + (r.selisih_value !== undefined && r.selisih_value !== null ? Number(r.selisih_value) : d * v);
-  }, 0);
-
-  const discNum = totalValueUnitAll > 0 ? (totalNetDiffValue / totalValueUnitAll) * 100 : 0;
-  const avgDiscrepancy = totalValueUnitAll > 0 ? `${discNum.toFixed(2)}%` : 'N/A';
-  const isDiscGood = Math.abs(discNum) <= 0.3;
-
-  const upcomingPlan = jadwalTampil.filter(j => j.status === 'Planned' || j.status === 'On-Progress').length;
-  const listPeriode = [...new Set(jadwal.map(j => j.periode).filter(Boolean))];
-
-  const cabangBelumTerjadwal = cabang.filter(c => !allScheduledSet.has((c.nama_cabang || '').trim().toUpperCase()));
-
-  const cardStyle = { background: '#fff', padding: '15px', borderRadius: '12px', border: '1px solid #e2e8f0' };
-  const headCard = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', fontWeight: '700', color: '#64748b' };
+  const formatRupiah = (val) =>
+    new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val || 0);
   return (
-    <div style={{ padding: '24px', background: '#f8fafc', minHeight: '100%' }}>
-      <div style={{ background: '#fff', padding: '18px 24px', borderRadius: '14px', border: '1px solid #e2e8f0', marginBottom: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+    <div style={{ padding: '24px', fontFamily: 'Inter, system-ui, sans-serif', color: '#0f172a', backgroundColor: '#f8fafc', minHeight: '100vh' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+        <h1 style={{ fontSize: '20px', fontWeight: '700', margin: 0 }}>Dashboard Inventory Control 2027</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: '#16a34a', fontWeight: '600' }}>
+          <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block' }} />
+          Supabase Connected
+        </div>
+      </div>
+
+      <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px 20px', marginBottom: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: '#4f46e5', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
+          <div style={{ width: '44px', height: '44px', borderRadius: '10px', backgroundColor: '#2563eb', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Building2 size={22} />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
-              <span style={{ background: '#eef2ff', color: '#4f46e5', fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '6px' }}>ANNUAL AUDIT</span>
-              <span style={{ fontSize: '12px', color: '#64748b' }}>Owner: <b>Jaenal IC</b></span>
+            <div style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb', letterSpacing: '0.5px' }}>
+              ANNUAL AUDIT <span style={{ color: '#64748b', fontWeight: '500' }}>Owner: Jaenal IC</span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: '20px', fontWeight: '800', color: '#0f172a', margin: 0 }}>Stock Opname Project</h1>
-              <span style={{ background: '#f1f5f9', color: '#475569', fontSize: '12px', fontWeight: '700', padding: '3px 10px', borderRadius: '8px' }}>TARGET 2X VISIT SO / TAHUN</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '2px' }}>
+              <span style={{ fontSize: '18px', fontWeight: '800' }}>Stock Opname Project</span>
+              <span style={{ backgroundColor: '#eff6ff', color: '#1d4ed8', fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '6px' }}>
+                TARGET 2X VISIT SO / TAHUN
+              </span>
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <select value={filterPeriode} onChange={e => setFilterPeriode(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '600', background: '#fff' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <select value={selectedPeriode} onChange={(e) => setSelectedPeriode(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '600', backgroundColor: '#fff' }}>
             <option value="ALL">Semua Periode</option>
-            {listPeriode.map((p, i) => <option key={i} value={p}>{p}</option>)}
+            {periodeList.map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
           </select>
-          <button onClick={loadData} style={{ background: '#4f46e5', color: '#fff', border: 'none', padding: '9px 16px', borderRadius: '8px', fontWeight: '700', fontSize: '13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Refresh Data
+          <button onClick={loadDashboardData} disabled={loading} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', border: 'none', backgroundColor: '#2563eb', color: '#fff', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>
+            <RefreshCw size={14} />
+            {loading ? 'Memuat...' : 'Refresh Data'}
           </button>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '12px', marginBottom: '18px' }}>
-        <div style={cardStyle}>
-          <div style={headCard}><span>TOTAL CABANG</span><Building2 size={15} color="#6366f1" /></div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: '#0f172a', margin: '6px 0' }}>{totalCabang}</div>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>{countBoutique} Boutique, {countDept} Dept Store, {countWh} WH</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '14px', marginBottom: '20px' }}>
+        <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>TOTAL CABANG</span>
+            <Building2 size={16} color="#3b82f6" />
+          </div>
+          <div style={{ fontSize: '26px', fontWeight: '800', color: '#0f172a' }}>{totalCabang}</div>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>{countBoutique} Boutique, {countDeptStore} Dept Store, {countWH} WH</div>
         </div>
 
-        <div style={cardStyle}>
-          <div style={headCard}><span>COMPLETED SO</span><CheckCircle2 size={15} color="#16a34a" /></div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: '#16a34a', margin: '6px 0' }}>{completedSO}</div>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>{pctCompleted}% of total audits</div>
+        <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>COMPLETED SO</span>
+            <CheckCircle2 size={16} color="#16a34a" />
+          </div>
+          <div style={{ fontSize: '26px', fontWeight: '800', color: '#16a34a' }}>{completedCount}</div>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>{completedPct}% dari total cabang</div>
         </div>
 
-        <div style={cardStyle}>
-          <div style={headCard}><span>VISIT SO RESULT</span><MapPin size={15} color="#0284c7" /></div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: '#0284c7', margin: '6px 0' }}>{pctVisit}%</div>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>{visitDone}/{totalCabang} Done ({pctVisit}% plan)</div>
+        <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>VISIT SO RESULT</span>
+            <MapPin size={16} color="#2563eb" />
+          </div>
+          <div style={{ fontSize: '26px', fontWeight: '800', color: '#2563eb' }}>{visitResultPct}%</div>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>{visitUploadedCount}/{totalCabang} Cabang ({visitPlannedCount} plan)</div>
         </div>
 
-        <div style={cardStyle}>
-          <div style={headCard}><span>SELF SO RESULT</span><UserCheck size={15} color="#0d9488" /></div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: '#0d9488', margin: '6px 0' }}>{pctSelf}%</div>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>{selfDone}/{totalCabang} Done ({pctSelf}% plan)</div>
+        <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>SELF SO RESULT</span>
+            <UserCheck size={16} color="#6366f1" />
+          </div>
+          <div style={{ fontSize: '26px', fontWeight: '800', color: '#4f46e5' }}>{selfResultPct}%</div>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>{selfUploadedCount}/{totalCabang} Cabang ({selfPlannedCount} plan)</div>
         </div>
 
-        <div style={cardStyle}>
-          <div style={headCard}><span>AVG SO RESULT</span><Award size={15} color={isAccGood ? '#16a34a' : '#dc2626'} /></div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: isAccGood ? '#16a34a' : '#dc2626', margin: '6px 0' }}>{avgAccuracy}</div>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>From {completedSO} total records audits</div>
+        <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>AVG SO RESULT</span>
+            <Award size={16} color={avgAccuracyNum === null ? '#94a3b8' : avgAccuracyNum > 98 ? '#16a34a' : '#dc2626'} />
+          </div>
+          <div style={{ fontSize: '26px', fontWeight: '800', color: avgAccuracyNum === null ? '#94a3b8' : avgAccuracyNum > 98 ? '#16a34a' : '#dc2626' }}>
+            {avgAccuracyNum === null ? 'N/A' : `${avgAccuracyNum.toFixed(2)}%`}
+          </div>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>From {completedCount} cabang uploaded</div>
         </div>
 
-        <div style={cardStyle}>
-          <div style={headCard}><span>AVG DISCREPANCY</span><AlertTriangle size={15} color={isDiscGood ? '#16a34a' : '#dc2626'} /></div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: isDiscGood ? '#16a34a' : '#dc2626', margin: '6px 0' }}>{avgDiscrepancy}</div>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>
-            Diff Value: Rp {totalNetDiffValue < 0 ? `-${Math.abs(totalNetDiffValue).toLocaleString('id-ID')}` : totalNetDiffValue.toLocaleString('id-ID')}
+                <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>AVG DISCREPANCY</span>
+            <AlertTriangle size={16} color={avgDiscrepancyNum === null ? '#94a3b8' : avgDiscrepancyNum > -0.3 ? '#16a34a' : '#dc2626'} />
+          </div>
+          <div style={{ fontSize: '26px', fontWeight: '800', color: avgDiscrepancyNum === null ? '#94a3b8' : avgDiscrepancyNum > -0.3 ? '#16a34a' : '#dc2626' }}>
+            {avgDiscrepancyNum === null ? 'N/A' : `${avgDiscrepancyNum.toFixed(2)}%`}
+          </div>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            Diff Value: {formatRupiah(totalDiffValueAll)}
           </div>
         </div>
 
-        <div style={cardStyle}>
-          <div style={headCard}><span>UPCOMING PLAN</span><Clock size={15} color="#f59e0b" /></div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: '#f59e0b', margin: '6px 0' }}>{upcomingPlan}</div>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>Dates scheduled</div>
+
+        <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>UPCOMING PLAN</span>
+            <Clock size={16} color="#eab308" />
+          </div>
+          <div style={{ fontSize: '26px', fontWeight: '800', color: '#ca8a04' }}>{upcomingPlanCount}</div>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>Dates scheduled</div>
         </div>
       </div>
 
-      <div style={{ background: '#fff', padding: '18px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '18px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <h3 style={{ fontSize: '15px', fontWeight: '700', margin: 0, color: '#0f172a' }}>Monitoring Jadwal & Realisasi Stock Opname</h3>
-            <span style={{ background: '#eff6ff', color: '#1d4ed8', fontSize: '11.5px', fontWeight: '700', padding: '3px 10px', borderRadius: '8px' }}>
-              {isFullAllMode ? 'Semua Toko Terpilih' : `${selectedSet.size} Toko Dipilih`}
+      <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px 20px', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h3 style={{ fontSize: '15px', fontWeight: '700', margin: 0 }}>Monitoring Jadwal & Realisasi Stock Opname</h3>
+            <span style={{ backgroundColor: '#eff6ff', color: '#2563eb', fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '6px' }}>
+              {isAllChecked ? 'Semua Toko Terpilih' : `${selectedIds.length} Terpilih`}
             </span>
-            {!isFullAllMode && (
-              <button onClick={() => setSelectedTokos([...allScheduledSet])} style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', padding: '3px 10px', borderRadius: '6px', fontSize: '11.5px', fontWeight: '600', cursor: 'pointer' }}>
-                Pilih Semua
-              </button>
-            )}
           </div>
+
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
-              <Search size={14} color="#94a3b8" />
-              <input placeholder="Cari cabang..." value={search} onChange={e => setSearch(e.target.value)} style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '12.5px' }} />
+            <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0 10px', backgroundColor: '#fff' }}>
+              <Search size={14} color="#64748b" />
+              <input placeholder="Cari cabang..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ border: 'none', outline: 'none', padding: '7px 8px', fontSize: '12.5px', width: '150px' }} />
             </div>
-            <select value={filterJenis} onChange={e => setFilterJenis(e.target.value)} style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}>
+            <select value={filterJenis} onChange={(e) => setFilterJenis(e.target.value)} style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}>
               <option value="ALL">Semua Jenis SO</option>
-              <option value="Visit">Visit SO</option>
-              <option value="Self">Self SO</option>
+              <option value="Visit SO">Visit SO</option>
+              <option value="Self SO">Self SO</option>
             </select>
-            <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}>
+            <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}>
               <option value="ALL">Semua Status</option>
-              <option value="Planned">Planned</option>
+              <option value="Planned">Plan</option>
               <option value="On-Progress">On-Progress</option>
               <option value="Done">Done</option>
+              <option value="Pending Review">Pending Review</option>
             </select>
           </div>
         </div>
 
         <div style={{ overflowX: 'auto' }}>
-          <div style={{ minWidth: '800px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '42px 95px 2fr 100px 115px 115px 100px', background: '#1e3a5f', color: '#fff', padding: '10px 12px', fontSize: '12px', fontWeight: 'bold', borderRadius: '6px 6px 0 0', alignItems: 'center' }}>
-              <div style={{ textAlign: 'center' }}>
-                <input
-                  type="checkbox"
-                  checked={isAllSelected}
-                  onChange={toggleSelectAll}
-                  title="Ceklis / Hapus Ceklis Semua"
-                  style={{ width: '15px', height: '15px', cursor: 'pointer', accentColor: '#2563eb' }}
-                />
+          <div style={{ minWidth: '750px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '45px 120px 1fr 110px 110px 110px 120px', backgroundColor: '#1e3a8a', color: '#fff', padding: '10px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '700', alignItems: 'center' }}>
+              <div>
+                <input type="checkbox" checked={isAllChecked} onChange={toggleSelectAll} title="Pilih / Hapus Semua" />
               </div>
               <div>Kode Toko</div>
               <div>Nama Cabang</div>
-              <div>Jenis SO</div>
-              <div>Start Date</div>
-              <div>Due Date</div>
+              <div style={{ textAlign: 'center' }}>Jenis SO</div>
+              <div style={{ textAlign: 'center' }}>Start Date</div>
+              <div style={{ textAlign: 'center' }}>Due Date</div>
               <div style={{ textAlign: 'center' }}>Status</div>
             </div>
-            {filteredJadwal.length === 0 ? (
-              <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>Belum ada jadwal SO sesuai filter.</div>
+
+            {monitoringRows.length === 0 ? (
+              <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>Tidak ada jadwal SO yang sesuai filter.</div>
             ) : (
-              filteredJadwal.map((j, idx) => {
-                const isChecked = selectedSet.has((j.nama_toko || '').trim().toUpperCase());
-                const badge = j.status === 'Done'
-                  ? { background: '#dcfce7', color: '#166534' }
-                  : j.status === 'On-Progress'
-                  ? { background: '#dbeafe', color: '#1e40af' }
-                  : { background: '#fef3c7', color: '#92400e' };
-                return (
-                  <div
-                    key={j.id || idx}
-                    onClick={() => toggleSelectToko(j.nama_toko)}
-                    style={{
-                      display: 'grid', gridTemplateColumns: '42px 95px 2fr 100px 115px 115px 100px',
-                      padding: '9px 12px', fontSize: '12.5px', borderBottom: '1px solid #f1f5f9',
-                      alignItems: 'center', cursor: 'pointer',
-                      background: isChecked ? '#f8fafc' : '#fff'
-                    }}
-                  >
-                    <div style={{ textAlign: 'center' }} onClick={e => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => toggleSelectToko(j.nama_toko)}
-                        style={{ width: '15px', height: '15px', cursor: 'pointer', accentColor: '#2563eb' }}
-                      />
-                    </div>
-                    <div style={{ fontWeight: '600', color: '#475569' }}>{j.kode_toko || '-'}</div>
-                    <div style={{ fontWeight: '700', color: '#0f172a' }}>{j.nama_toko}</div>
-                    <div>{j.jenis_so}</div>
-                    <div>{j.tanggal_plan || '-'}</div>
-                    <div>{j.tanggal_selesai || j.tanggal_plan || '-'}</div>
-                    <div style={{ textAlign: 'center' }}>
-                      <span style={{ ...badge, padding: '3px 10px', borderRadius: '10px', fontSize: '11px', fontWeight: '700' }}>{j.status}</span>
-                    </div>
+              monitoringRows.map((row) => (
+                <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '45px 120px 1fr 110px 110px 110px 120px', padding: '11px 12px', borderBottom: '1px solid #f1f5f9', fontSize: '13px', alignItems: 'center' }}>
+                  <div>
+                    <input type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectRow(row.id)} />
                   </div>
-                );
-              })
+                  <div style={{ color: '#2563eb', fontWeight: '700' }}>{row.kode_toko || '-'}</div>
+                  <div style={{ fontWeight: '700', color: '#0f172a' }}>{row.nama_toko}</div>
+                  <div style={{ textAlign: 'center', color: '#475569' }}>{row.jenis_so}</div>
+                  <div style={{ textAlign: 'center', color: '#475569' }}>{row.tanggal_plan}</div>
+                  <div style={{ textAlign: 'center', color: '#475569' }}>{row.tanggal_selesai || row.tanggal_plan}</div>
+                  <div style={{ textAlign: 'center' }}>
+                    <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '11.5px', fontWeight: '700', backgroundColor: row.status === 'Done' ? '#dcfce7' : row.status === 'On-Progress' ? '#dbeafe' : '#fef9c3', color: row.status === 'Done' ? '#166534' : row.status === 'On-Progress' ? '#1e40af' : '#854d0e' }}>
+                      {row.status === 'Planned' ? 'Plan' : row.status}
+                    </span>
+                  </div>
+                </div>
+              ))
             )}
           </div>
         </div>
       </div>
 
-      <div style={{ background: '#fff', padding: '18px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+      <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px 20px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-          <AlertCircle size={18} color="#dc2626" />
-          <h3 style={{ fontSize: '15px', fontWeight: '700', margin: 0, color: '#0f172a' }}>
-            Daftar Cabang Belum Terjadwal SO ({cabangBelumTerjadwal.length} Cabang)
-          </h3>
+          <Clock size={16} color="#ef4444" />
+          <h3 style={{ fontSize: '15px', fontWeight: '700', margin: 0 }}>Daftar Cabang Belum Terjadwal SO ({cabangBelumTerjadwal.length} Cabang)</h3>
         </div>
+
         <div style={{ overflowX: 'auto' }}>
-          <div style={{ minWidth: '640px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '50px 100px 120px 2fr 160px', background: '#fef2f2', color: '#991b1b', padding: '9px 12px', fontSize: '12px', fontWeight: 'bold', borderRadius: '6px 6px 0 0', borderBottom: '1px solid #fecaca' }}>
+          <div style={{ minWidth: '650px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '60px 130px 150px 1fr 120px', backgroundColor: '#f8fafc', padding: '9px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', color: '#475569' }}>
               <div>No</div>
               <div>Kode Toko</div>
               <div>Tipe Cabang</div>
               <div>Nama Cabang</div>
-              <div>Task Owner</div>
+              <div style={{ textAlign: 'right' }}>Task Owner</div>
             </div>
-            {cabangBelumTerjadwal.length === 0 ? (
-              <div style={{ padding: '16px', textAlign: 'center', color: '#16a34a', fontSize: '13px', fontWeight: '600' }}>
-                Seluruh cabang sudah terjadwal SO.
+
+            {cabangBelumTerjadwal.map((cab, idx) => (
+              <div key={cab.id || idx} style={{ display: 'grid', gridTemplateColumns: '60px 130px 150px 1fr 120px', padding: '10px 12px', borderBottom: '1px solid #f1f5f9', fontSize: '13px', alignItems: 'center' }}>
+                <div style={{ color: '#64748b' }}>{idx + 1}</div>
+                <div style={{ color: '#2563eb', fontWeight: '700' }}>{cab.kode_toko || '-'}</div>
+                <div style={{ color: '#64748b', fontSize: '12px', fontWeight: '600' }}>{cab.tipe_cabang}</div>
+                <div style={{ fontWeight: '700' }}>{cab.nama_cabang}</div>
+                <div style={{ textAlign: 'right', color: '#64748b', fontSize: '12px' }}>IC Team</div>
               </div>
-            ) : (
-              cabangBelumTerjadwal.map((c, i) => (
-                <div key={c.id || i} style={{ display: 'grid', gridTemplateColumns: '50px 100px 120px 2fr 160px', padding: '8px 12px', fontSize: '12.5px', borderBottom: '1px solid #f1f5f9', alignItems: 'center' }}>
-                  <div style={{ color: '#64748b' }}>{i + 1}</div>
-                  <div style={{ fontWeight: '600' }}>{c.kode_toko || '-'}</div>
-                  <div>{c.tipe_cabang}</div>
-                  <div style={{ fontWeight: '700', color: '#0f172a' }}>{c.nama_cabang}</div>
-                  <div style={{ color: '#475569' }}>{c.task_owner}</div>
-                </div>
-              ))
-            )}
+            ))}
           </div>
         </div>
       </div>

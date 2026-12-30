@@ -1,265 +1,345 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from './supabase';
-import { TrendingUp, RefreshCw, Search } from 'lucide-react';
+import { TrendingUp, Search, RefreshCw } from 'lucide-react';
 
 export default function MenuCompleted() {
-  const [cabangList, setCabangList] = useState([]);
-  const [hasilList, setHasilList] = useState([]);
-  const [jadwalList, setJadwalList] = useState([]);
-  const [search, setSearch] = useState('');
+  const [masterCabang, setMasterCabang] = useState([]);
+  const [jadwalSO, setJadwalSO] = useState([]);
+  const [hasilSO, setHasilSO] = useState([]);
+  const [searchTerm, setSearchTerm] = useState('');
   const [filterTipe, setFilterTipe] = useState('ALL');
-  const [hanyaSudahSO, setHanyaSudahSO] = useState(false);
+  const [filterStatusSO, setFilterStatusSO] = useState('ALL');
   const [loading, setLoading] = useState(false);
 
-  const loadData = async () => {
+  const loadCompletedData = async () => {
     setLoading(true);
-    const { data: dCabang } = await supabase.from('master_cabang').select('*').order('nama_cabang', { ascending: true });
-    const { data: dJadwal } = await supabase.from('jadwal_so').select('nama_toko, jenis_so, tanggal_plan, status').order('tanggal_plan', { ascending: false });
+    try {
+      const [{ data: cabData }, { data: jadData }, { data: hasData }] = await Promise.all([
+        supabase.from('master_cabang').select('*').order('nama_cabang', { ascending: true }),
+        supabase.from('jadwal_so').select('*').order('tanggal_plan', { ascending: true }),
+        supabase.from('hasil_so').select('*').limit(10000),
+      ]);
 
-    let allHasil = [];
-    for (let i = 0; i < 6; i++) {
-      const { data } = await supabase.from('hasil_so').select('*').range(i * 1000, i * 1000 + 999);
-      if (data && data.length > 0) {
-        allHasil = [...allHasil, ...data];
-        if (data.length < 1000) break;
-      } else break;
+      setMasterCabang(cabData || []);
+      setJadwalSO(jadData || []);
+      setHasilSO(hasData || []);
+    } catch (err) {
+      console.error('Gagal memuat data Completed Hasil SO:', err.message);
     }
-
-    if (dCabang) setCabangList(dCabang);
-    if (dJadwal) setJadwalList(dJadwal);
-    setHasilList(allHasil);
     setLoading(false);
   };
 
   useEffect(() => {
-    loadData();
+    loadCompletedData();
   }, []);
 
-  const normalisasiKategori = (raw) => {
-    const k = String(raw || '').trim().toUpperCase();
-    if (k.includes('LADIES') || k === 'L') return 'Ladies';
-    if (k.includes('MENS') || k === 'MEN' || k === 'M') return 'Mens';
-    if (k.includes('ACC')) return 'Acc';
-    if (k.includes('BAG') || k.includes('S.BAG') || k.includes('SBAG')) return 'S.Bag';
-    return null;
+  const formatTanggalIndo = (tglStr) => {
+    if (!tglStr || tglStr === '-') return '';
+    const d = new Date(tglStr);
+    if (isNaN(d.getTime())) return tglStr;
+    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   };
 
-  const formatTanggalSO = (rows, jadwalCabang) => {
-    if (rows.length > 0) {
-      const tgl = rows[0].tanggal_so || rows[0].created_at;
-      if (tgl) {
-        const d = new Date(tgl);
-        if (!isNaN(d)) return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-      }
-    }
-    if (jadwalCabang?.tanggal_plan) {
-      const d = new Date(jadwalCabang.tanggal_plan);
-      if (!isNaN(d)) return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-    }
-    return 'Belum SO';
-  };
+  // Kelompokkan hasil_so per nama cabang & rincian kategori (Ladies, Mens, Acc, S.Bag)
+  const mapHasilPerCabang = new Map();
+  hasilSO.forEach((row) => {
+    const nama = (row.location || row.nama_toko || '').trim().toUpperCase();
+    if (!nama || nama === '-') return;
 
-  const dataKartu = cabangList
-    .map(cab => {
-      const namaKey = (cab.nama_cabang || '').trim().toUpperCase();
-      const rows = hasilList.filter(h => (h.nama_toko || '').trim().toUpperCase() === namaKey);
-      const jadwalCabang = jadwalList.find(j => (j.nama_toko || '').trim().toUpperCase() === namaKey);
-
-      const rekap = {
-        Ladies: { sys: 0, act: 0 },
-        Mens: { sys: 0, act: 0 },
-        Acc: { sys: 0, act: 0 },
-        'S.Bag': { sys: 0, act: 0 }
-      };
-
-      let totalSys = 0;
-      let totalAct = 0;
-      let totalValUnit = 0;
-      let totalDiffVal = 0;
-
-      rows.forEach(r => {
-        const qSys = Number(r.qty_sistem || 0);
-        const qAct = Number(r.qty_fisik || 0);
-        const val = Number(r.harga_satuan || 0);
-        const diffQty = qAct - qSys;
-        const diffVal = r.selisih_value !== undefined && r.selisih_value !== null ? Number(r.selisih_value) : diffQty * val;
-
-        totalSys += qSys;
-        totalAct += qAct;
-        totalValUnit += val;
-        totalDiffVal += diffVal;
-
-        const kat = normalisasiKategori(r.kategori);
-        if (kat && rekap[kat]) {
-          rekap[kat].sys += qSys;
-          rekap[kat].act += qAct;
-        }
+    if (!mapHasilPerCabang.has(nama)) {
+      mapHasilPerCabang.set(nama, {
+        tgl_upload: row.tgl_upload || row.tanggal_so || '',
+        categories: {
+          LADIES: { system: 0, actual: 0, diff: 0 },
+          MENS: { system: 0, actual: 0, diff: 0 },
+          ACC: { system: 0, actual: 0, diff: 0 },
+          'S.BAG': { system: 0, actual: 0, diff: 0 },
+        },
+        totalSystem: 0,
+        totalActual: 0,
+        totalDiff: 0,
+        totalValue: 0,
+        totalDiffValue: 0,
       });
+    }
 
-      const sudahSO = rows.length > 0;
-      const accNum = totalSys > 0 ? (totalAct / totalSys) * 100 : 0;
-      const discNum = totalValUnit > 0
-        ? (totalDiffVal / totalValUnit) * 100
-        : (totalSys > 0 ? ((totalAct - totalSys) / totalSys) * 100 : 0);
+    const entry = mapHasilPerCabang.get(nama);
+    if (row.tgl_upload && (!entry.tgl_upload || row.tgl_upload > entry.tgl_upload)) {
+      entry.tgl_upload = row.tgl_upload;
+    }
 
-      return {
-        id: cab.id,
-        kodeToko: cab.kode_toko || '-',
-        tipeCabang: cab.tipe_cabang || 'BOUTIQUE',
-        namaCabang: cab.nama_cabang,
-        taskOwner: cab.task_owner || 'IC Team',
-        tanggalText: formatTanggalSO(rows, jadwalCabang),
-        sudahSO,
-        rekap,
-        totalSys,
-        totalAct,
-        accNum,
-        discNum
-      };
+    const actual = Number(row.actual ?? row.qty_actual ?? 0);
+    const system = Number(row.system ?? row.qty_system ?? 0);
+    const value = Number(row.value ?? 0);
+    const diff = row.diff !== undefined && row.diff !== null ? Number(row.diff) : actual - system;
+    const diffVal = row.diff_value !== undefined && row.diff_value !== null ? Number(row.diff_value) : diff * value;
+
+    const rawCat = (row.category || row.kategori || '').trim().toUpperCase();
+    let catKey = rawCat;
+    if (rawCat === 'SBAG' || rawCat === 'S BAG' || rawCat === 'S.BAG') catKey = 'S.BAG';
+
+    if (entry.categories[catKey]) {
+      entry.categories[catKey].system += system;
+      entry.categories[catKey].actual += actual;
+      entry.categories[catKey].diff += diff;
+    }
+
+    entry.totalSystem += system;
+    entry.totalActual += actual;
+    entry.totalDiff += diff;
+    entry.totalValue += value;
+    entry.totalDiffValue += diffVal;
+  });
+
+  // Gabungkan daftar master_cabang dengan jadwal_so dan hasil_so
+  const mapJadwal = new Map();
+  jadwalSO.forEach((j) => {
+    const nama = (j.nama_toko || '').trim().toUpperCase();
+    if (nama) mapJadwal.set(nama, j);
+  });
+
+  const kartuCabang = masterCabang.map((cab) => {
+    const namaAsli = (cab.nama_cabang || '').trim();
+    const key = namaAsli.toUpperCase();
+    const dataUpload = mapHasilPerCabang.get(key);
+    const dataJadwal = mapJadwal.get(key);
+
+    const sudahSO = Boolean(dataUpload);
+    const tglTampil = dataUpload?.tgl_upload
+      ? formatTanggalIndo(dataUpload.tgl_upload)
+      : dataJadwal?.tanggal_plan
+      ? formatTanggalIndo(dataJadwal.tanggal_plan)
+      : 'Belum SO';
+
+    const accuracy =
+      sudahSO && dataUpload.totalSystem > 0
+        ? ((dataUpload.totalActual / dataUpload.totalSystem) * 100).toFixed(2)
+        : null;
+
+    const discrepancy =
+      sudahSO && dataUpload.totalValue > 0
+        ? ((dataUpload.totalDiffValue / dataUpload.totalValue) * 100).toFixed(2)
+        : null;
+
+    return {
+      id: cab.id || key,
+      tipe: (cab.tipe_cabang || 'BOUTIQUE').toUpperCase(),
+      nama: namaAsli,
+      sudahSO,
+      tglTampil,
+      categories: dataUpload?.categories || {
+        LADIES: { system: 0, actual: 0, diff: 0 },
+        MENS: { system: 0, actual: 0, diff: 0 },
+        ACC: { system: 0, actual: 0, diff: 0 },
+        'S.BAG': { system: 0, actual: 0, diff: 0 },
+      },
+      totalSystem: dataUpload?.totalSystem || 0,
+      totalActual: dataUpload?.totalActual || 0,
+      totalDiff: dataUpload?.totalDiff || 0,
+      accuracy,
+      discrepancy,
+    };
+  });
+
+  const totalSudahSO = kartuCabang.filter((k) => k.sudahSO).length;
+  const tipeList = Array.from(new Set(kartuCabang.map((k) => k.tipe).filter(Boolean)));
+
+  const kartuFiltered = kartuCabang
+    .filter((k) => {
+      const matchSearch = k.nama.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchTipe = filterTipe === 'ALL' || k.tipe === filterTipe;
+      const matchStatus =
+        filterStatusSO === 'ALL' ||
+        (filterStatusSO === 'SUDAH' && k.sudahSO) ||
+        (filterStatusSO === 'PENDING' && !k.sudahSO);
+      return matchSearch && matchTipe && matchStatus;
     })
-    .filter(item => {
-      const mSearch =
-        (item.namaCabang || '').toLowerCase().includes(search.toLowerCase()) ||
-        (item.kodeToko || '').toLowerCase().includes(search.toLowerCase());
-      const mTipe = filterTipe === 'ALL' ? true : (item.tipeCabang || '').toUpperCase().includes(filterTipe);
-      const mStatus = hanyaSudahSO ? item.sudahSO : true;
-      return mSearch && mTipe && mStatus;
-    })
-    .sort((a, b) => {
-      if (a.sudahSO !== b.sudahSO) return a.sudahSO ? -1 : 1;
-      return b.accNum - a.accNum;
-    });
+    // Urutkan yang sudah upload SO di posisi paling atas
+    .sort((a, b) => Number(b.sudahSO) - Number(a.sudahSO));
 
-  const jumlahSudahSO = cabangList.filter(c =>
-    hasilList.some(h => (h.nama_toko || '').trim().toUpperCase() === (c.nama_cabang || '').trim().toUpperCase())
-  ).length;
+  const formatAngka = (num) => new Intl.NumberFormat('id-ID').format(num || 0);
   return (
-    <div style={{ padding: '24px', background: '#f8fafc', minHeight: '100%' }}>
-      <div style={{ background: '#fff', padding: '18px 24px', borderRadius: '14px', border: '1px solid #e2e8f0', marginBottom: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+    <div style={{ padding: '24px', fontFamily: 'Inter, system-ui, sans-serif', color: '#0f172a', backgroundColor: '#f8fafc', minHeight: '100vh' }}>
+      {/* Header Judul */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+        <h1 style={{ fontSize: '20px', fontWeight: '700', margin: 0 }}>Dashboard Inventory Control 2027</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: '#16a34a', fontWeight: '600' }}>
+          <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block' }} />
+          Supabase Connected
+        </div>
+      </div>
+
+      {/* Header Filter Bar */}
+      <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px 20px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{ width: '42px', height: '42px', borderRadius: '11px', background: '#eef2ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#4f46e5' }}>
-            <TrendingUp size={22} />
+          <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <TrendingUp size={20} />
           </div>
           <div>
-            <h1 style={{ fontSize: '19px', fontWeight: '800', color: '#0f172a', margin: 0 }}>
+            <h2 style={{ fontSize: '16px', fontWeight: '700', margin: '0 0 2px 0' }}>
               Completed Stock Opname Result SO Accuracy
-            </h1>
-            <p style={{ fontSize: '12.5px', color: '#64748b', margin: '2px 0 0' }}>
-              Detailed inventory match percentage & category breakdown per branch ({jumlahSudahSO} / {cabangList.length} Cabang Sudah SO)
+            </h2>
+            <p style={{ fontSize: '12.5px', color: '#64748b', margin: 0 }}>
+              Detailed inventory match percentage & category breakdown per branch ({totalSudahSO} / {kartuCabang.length} Cabang Sudah SO)
             </p>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#f8fafc', padding: '7px 11px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
-            <Search size={14} color="#94a3b8" />
-            <input placeholder="Cari cabang..." value={search} onChange={e => setSearch(e.target.value)} style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '12.5px', width: '150px' }} />
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0 10px', backgroundColor: '#fff' }}>
+            <Search size={14} color="#64748b" />
+            <input
+              placeholder="Cari cabang..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={{ border: 'none', outline: 'none', padding: '7px 8px', fontSize: '12.5px', width: '140px' }}
+            />
           </div>
 
-          <select value={filterTipe} onChange={e => setFilterTipe(e.target.value)} style={{ padding: '7px 11px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600', background: '#fff' }}>
+          <select
+            value={filterTipe}
+            onChange={(e) => setFilterTipe(e.target.value)}
+            style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}
+          >
             <option value="ALL">Semua Tipe</option>
-            <option value="BOUTIQUE">Boutique</option>
-            <option value="DEPT">Dept Store</option>
-            <option value="WAREHOUSE">Warehouse</option>
+            {tipeList.map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
+
+          <select
+            value={filterStatusSO}
+            onChange={(e) => setFilterStatusSO(e.target.value)}
+            style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}
+          >
+            <option value="ALL">Tampilkan Semua</option>
+            <option value="SUDAH">Sudah SO ({totalSudahSO})</option>
+            <option value="PENDING">Pending SO ({kartuCabang.length - totalSudahSO})</option>
           </select>
 
           <button
-            onClick={() => setHanyaSudahSO(!hanyaSudahSO)}
-            style={{
-              padding: '7px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600', cursor: 'pointer',
-              background: hanyaSudahSO ? '#dcfce7' : '#fff',
-              color: hanyaSudahSO ? '#166534' : '#334155'
-            }}
+            onClick={loadCompletedData}
+            disabled={loading}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', borderRadius: '8px', border: 'none', backgroundColor: '#2563eb', color: '#fff', fontSize: '12.5px', fontWeight: '600', cursor: 'pointer' }}
           >
-            {hanyaSudahSO ? '✓ Hanya Sudah SO' : 'Tampilkan Semua'}
-          </button>
-
-          <button onClick={loadData} style={{ background: '#4f46e5', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', fontWeight: '700', fontSize: '12.5px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh Data
+            <RefreshCw size={13} />
+            {loading ? 'Memuat...' : 'Refresh Data'}
           </button>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '16px' }}>
-        {dataKartu.map(card => {
-          const isBoutique = (card.tipeCabang || '').toUpperCase().includes('BOUTIQUE');
-          const isWh = (card.tipeCabang || '').toUpperCase().includes('WAREHOUSE');
-          const tipeBadge = isWh
-            ? { background: '#fef3c7', color: '#92400e' }
-            : isBoutique
-            ? { background: '#e0e7ff', color: '#3730a3' }
-            : { background: '#f3e8ff', color: '#6b21a8' };
+      {/* Grid Kartu Cabang */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: '16px' }}>
+        {kartuFiltered.map((cab) => {
+          const rowsCat = [
+            { label: 'Ladies', data: cab.categories.LADIES },
+            { label: 'Mens', data: cab.categories.MENS },
+            { label: 'Acc', data: cab.categories.ACC },
+            { label: 'S.Bag', data: cab.categories['S.BAG'] },
+          ];
 
-          const isAccGood = card.accNum >= 98;
-          const isDiscGood = Math.abs(card.discNum) <= 0.3;
-          const totalDiff = card.totalAct - card.totalSys;
+          const accNum = cab.accuracy !== null ? Number(cab.accuracy) : null;
+          const discNum = cab.discrepancy !== null ? Number(cab.discrepancy) : null;
 
           return (
             <div
-              key={card.id}
+              key={cab.id}
               style={{
-                background: '#fff', borderRadius: '14px',
-                border: card.sudahSO ? '1px solid #cbd5e1' : '1px dashed #cbd5e1',
-                padding: '16px 18px', boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
-                opacity: card.sudahSO ? 1 : 0.78
+                backgroundColor: '#fff',
+                border: cab.sudahSO ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
+                borderRadius: '12px',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                boxShadow: cab.sudahSO ? '0 2px 6px rgba(37, 99, 235, 0.06)' : 'none',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ ...tipeBadge, fontSize: '11px', fontWeight: '700', padding: '3px 9px', borderRadius: '6px' }}>
-                  {card.tipeCabang}
-                </span>
-                <span style={{ background: '#f1f5f9', color: '#475569', fontSize: '11px', fontWeight: '600', padding: '3px 9px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                  {card.sudahSO ? 'Appr: SOM' : 'Pending SO'}
-                </span>
-              </div>
-
-              <div style={{ fontSize: '14.5px', fontWeight: '800', color: '#0f172a', marginBottom: '2px' }}>{card.namaCabang}</div>
-              <div style={{ fontSize: '11.5px', color: '#64748b', marginBottom: '12px' }}>{card.taskOwner} • {card.tanggalText}</div>
-
-              <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '10px 12px', border: '1px solid #e2e8f0', marginBottom: '12px', fontSize: '12px' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 68px 68px 64px', fontWeight: '700', color: '#475569', paddingBottom: '5px', borderBottom: '1px solid #e2e8f0', marginBottom: '5px' }}>
-                  <div>Category</div>
-                  <div style={{ textAlign: 'right' }}>System</div>
-                  <div style={{ textAlign: 'right' }}>Actual</div>
-                  <div style={{ textAlign: 'right' }}>Diff</div>
+              <div>
+                {/* Badge Tipe & Status SO */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                  <span style={{ backgroundColor: '#eff6ff', color: '#2563eb', fontSize: '10px', fontWeight: '700', padding: '3px 7px', borderRadius: '5px' }}>
+                    {cab.tipe}
+                  </span>
+                  <span
+                    style={{
+                      backgroundColor: cab.sudahSO ? '#dcfce7' : '#f1f5f9',
+                      color: cab.sudahSO ? '#166534' : '#64748b',
+                      fontSize: '10.5px',
+                      fontWeight: '700',
+                      padding: '3px 8px',
+                      borderRadius: '10px',
+                    }}
+                  >
+                    {cab.sudahSO ? 'Completed SO' : 'Pending SO'}
+                  </span>
                 </div>
 
-                {['Ladies', 'Mens', 'Acc', 'S.Bag'].map(kat => {
-                  const diffKat = card.rekap[kat].act - card.rekap[kat].sys;
-                  return (
-                    <div key={kat} style={{ display: 'grid', gridTemplateColumns: '1fr 68px 68px 64px', padding: '3px 0', color: '#334155' }}>
-                      <div style={{ fontWeight: '600' }}>{kat}</div>
-                      <div style={{ textAlign: 'right', fontFamily: 'monospace' }}>{card.rekap[kat].sys.toLocaleString('id-ID')}</div>
-                      <div style={{ textAlign: 'right', fontFamily: 'monospace' }}>{card.rekap[kat].act.toLocaleString('id-ID')}</div>
-                      <div style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: '700', color: diffKat < 0 ? '#dc2626' : diffKat > 0 ? '#16a34a' : '#64748b' }}>
-                        {diffKat > 0 ? `+${diffKat.toLocaleString('id-ID')}` : diffKat.toLocaleString('id-ID')}
+                {/* Nama Cabang & Tanggal */}
+                <div style={{ fontSize: '13.5px', fontWeight: '800', color: '#0f172a', marginBottom: '2px' }}>
+                  {cab.nama}
+                </div>
+                <div style={{ fontSize: '11px', color: '#64748b', marginBottom: '12px' }}>
+                  IC Team • {cab.tglTampil}
+                </div>
+
+                {/* Tabel Kategori Breakdown */}
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '8px', padding: '8px 10px', marginBottom: '12px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 52px 52px 48px', fontSize: '11px', fontWeight: '700', color: '#64748b', paddingBottom: '6px', borderBottom: '1px solid #e2e8f0' }}>
+                    <div>Category</div>
+                    <div style={{ textAlign: 'right' }}>System</div>
+                    <div style={{ textAlign: 'right' }}>Actual</div>
+                    <div style={{ textAlign: 'right' }}>Diff</div>
+                  </div>
+
+                  {rowsCat.map((r) => (
+                    <div key={r.label} style={{ display: 'grid', gridTemplateColumns: '1fr 52px 52px 48px', fontSize: '11.5px', padding: '5px 0', color: '#334155', borderBottom: '1px dashed #e2e8f0' }}>
+                      <div>{r.label}</div>
+                      <div style={{ textAlign: 'right' }}>{formatAngka(r.data.system)}</div>
+                      <div style={{ textAlign: 'right' }}>{formatAngka(r.data.actual)}</div>
+                      <div style={{ textAlign: 'right', fontWeight: '600', color: r.data.diff < 0 ? '#dc2626' : r.data.diff > 0 ? '#16a34a' : '#64748b' }}>
+                        {formatAngka(r.data.diff)}
                       </div>
                     </div>
-                  );
-                })}
+                  ))}
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 68px 68px 64px', paddingTop: '6px', marginTop: '5px', borderTop: '1.5px solid #cbd5e1', fontWeight: '800', color: '#0f172a' }}>
-                  <div>Total</div>
-                  <div style={{ textAlign: 'right', fontFamily: 'monospace' }}>{card.totalSys.toLocaleString('id-ID')}</div>
-                  <div style={{ textAlign: 'right', fontFamily: 'monospace' }}>{card.totalAct.toLocaleString('id-ID')}</div>
-                  <div style={{ textAlign: 'right', fontFamily: 'monospace', color: totalDiff < 0 ? '#dc2626' : totalDiff > 0 ? '#16a34a' : '#0f172a' }}>
-                    {totalDiff > 0 ? `+${totalDiff.toLocaleString('id-ID')}` : totalDiff.toLocaleString('id-ID')}
+                  {/* Baris Total */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 52px 52px 48px', fontSize: '12px', fontWeight: '800', paddingTop: '6px', color: '#0f172a' }}>
+                    <div>Total</div>
+                    <div style={{ textAlign: 'right' }}>{formatAngka(cab.totalSystem)}</div>
+                    <div style={{ textAlign: 'right' }}>{formatAngka(cab.totalActual)}</div>
+                    <div style={{ textAlign: 'right', color: cab.totalDiff < 0 ? '#dc2626' : cab.totalDiff > 0 ? '#16a34a' : '#0f172a' }}>
+                      {formatAngka(cab.totalDiff)}
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px' }}>
+              {/* Footer Accuracy Result & Discrepancy */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #f1f5f9', paddingTop: '10px' }}>
                 <div>
-                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '600' }}>Accuracy Result</div>
-                  <div style={{ fontSize: '18px', fontWeight: '800', color: !card.sudahSO ? '#94a3b8' : isAccGood ? '#16a34a' : '#dc2626' }}>
-                    {card.sudahSO ? `${card.accNum.toFixed(2)}%` : '-'}
+                  <div style={{ fontSize: '10.5px', color: '#64748b' }}>Accuracy Result</div>
+                  <div
+                    style={{
+                      fontSize: '13px',
+                      fontWeight: '800',
+                      color: accNum === null ? '#94a3b8' : accNum > 98 ? '#16a34a' : '#dc2626',
+                    }}
+                  >
+                    {accNum === null ? '-' : `${cab.accuracy}%`}
                   </div>
                 </div>
 
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '600' }}>Discrepancy</div>
-                  <div style={{ fontSize: '18px', fontWeight: '800', color: !card.sudahSO ? '#94a3b8' : isDiscGood ? '#16a34a' : '#dc2626' }}>
-                    {card.sudahSO ? `${card.discNum.toFixed(2)}%` : '-'}
+                  <div style={{ fontSize: '10.5px', color: '#64748b' }}>Discrepancy</div>
+                  <div
+                    style={{
+                      fontSize: '13px',
+                      fontWeight: '800',
+                      color: discNum === null ? '#94a3b8' : discNum > -0.3 ? '#16a34a' : '#dc2626',
+                    }}
+                  >
+                    {discNum === null ? '-' : `${cab.discrepancy}%`}
                   </div>
                 </div>
               </div>
