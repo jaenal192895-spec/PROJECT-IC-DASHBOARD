@@ -49,7 +49,7 @@
     box-sizing: border-box !important;
   }
 
-  /* 5. Perbaiki scroll horizontal tabel Hasil Stock Opname agar kolom paling kanan (Remarks) muncul penuh */
+    /* 5. Perbaiki scroll horizontal tabel Hasil Stock Opname agar kolom paling kanan (Remarks) muncul penuh */
   .ic-main-content div[style*="overflow-x: auto"],
   .ic-main-content div[style*="overflowX: auto"] {
     width: 100% !important;
@@ -57,5 +57,12 @@
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch !important;
     display: block !important;
+  }
+
+  /* Pastikan lebar latar biru header & subtotal memanjang penuh sampai ujung kolom Remarks */
+  .ic-main-content div[style*="overflow-x: auto"] > div,
+  .ic-main-content div[style*="overflowX: auto"] > div {
+    width: max-content !important;
+    min-width: 100% !important;
   }
 }
