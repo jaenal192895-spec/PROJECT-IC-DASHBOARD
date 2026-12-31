@@ -7,12 +7,19 @@ export default function MenuSource() {
   const [cabangList, setCabangList] = useState([]);
   const [jadwalList, setJadwalList] = useState([]);
   const [search, setSearch] = useState('');
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   const [form, setForm] = useState({
     kode_toko: '',
     tipe_cabang: 'BOUTIQUE',
     nama_cabang: '',
     task_owner: 'IC Team'
   });
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const loadData = async () => {
     const { data: dCabang } = await supabase
@@ -147,17 +154,16 @@ export default function MenuSource() {
   );
 
   const gridCols = '45px 90px 100px 2fr 125px 105px 105px 225px 45px';
-
   return (
-    <div style={{ padding: '24px' }}>
+    <div style={{ padding: isMobile ? '12px' : '24px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
         <div>
-          <h2 style={{ fontSize: '20px', fontWeight: 'bold', margin: 0 }}>Master Source — Database Cabang</h2>
+          <h2 style={{ fontSize: isMobile ? '18px' : '20px', fontWeight: 'bold', margin: 0 }}>Master Source — Database Cabang</h2>
           <p style={{ fontSize: '12.5px', color: '#64748b', margin: '2px 0 0' }}>
             Start Date, Due Date & Progress KPI (2x Visit SO/Tahun) otomatis sinkron dari menu Jadwal SO
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button onClick={downloadTemplate} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#fff', color: '#0f172a', border: '1px solid #cbd5e1', padding: '8px 14px', borderRadius: '6px', fontWeight: '600', cursor: 'pointer', fontSize: '13px' }}>
             <FileSpreadsheet size={16} color="#16a34a" /> Template Excel
           </button>
@@ -168,38 +174,51 @@ export default function MenuSource() {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} style={{ background: '#fff', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '18px', display: 'grid', gridTemplateColumns: '120px 160px 1fr 190px 130px', gap: '10px', alignItems: 'end' }}>
+      <form
+        onSubmit={handleSubmit}
+        style={{
+          background: '#fff',
+          padding: isMobile ? '14px' : '16px',
+          borderRadius: '10px',
+          border: '1px solid #e2e8f0',
+          marginBottom: '18px',
+          display: 'grid',
+          gridTemplateColumns: isMobile ? '1fr' : '120px 160px 1fr 190px 130px',
+          gap: '10px',
+          alignItems: 'end',
+        }}
+      >
         <div>
-          <label style={{ fontSize: '11px', fontWeight: '600', color: '#475569' }}>Kode_Toko</label>
-          <input placeholder="BTQ-001" value={form.kode_toko} onChange={e => setForm({ ...form, kode_toko: e.target.value })} style={{ width: '100%', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px' }} />
+          <label style={{ display: 'block', fontSize: '11px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Kode_Toko</label>
+          <input placeholder="BTQ-001" value={form.kode_toko} onChange={e => setForm({ ...form, kode_toko: e.target.value })} style={{ width: '100%', boxSizing: 'border-box', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px' }} />
         </div>
         <div>
-          <label style={{ fontSize: '11px', fontWeight: '600', color: '#475569' }}>Tipe_Cabang</label>
-          <select value={form.tipe_cabang} onChange={e => setForm({ ...form, tipe_cabang: e.target.value })} style={{ width: '100%', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px' }}>
+          <label style={{ display: 'block', fontSize: '11px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Tipe_Cabang</label>
+          <select value={form.tipe_cabang} onChange={e => setForm({ ...form, tipe_cabang: e.target.value })} style={{ width: '100%', boxSizing: 'border-box', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px', background: '#fff' }}>
             <option value="BOUTIQUE">BOUTIQUE</option>
             <option value="DEPT STORE">DEPT STORE</option>
             <option value="WAREHOUSE">WAREHOUSE</option>
           </select>
         </div>
         <div>
-          <label style={{ fontSize: '11px', fontWeight: '600', color: '#475569' }}>Nama_Cabang *</label>
-          <input placeholder="Contoh: BOUTIQUE ALAM SUTERA" value={form.nama_cabang} onChange={e => setForm({ ...form, nama_cabang: e.target.value })} required style={{ width: '100%', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px' }} />
+          <label style={{ display: 'block', fontSize: '11px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Nama_Cabang *</label>
+          <input placeholder="Contoh: BOUTIQUE ALAM SUTERA" value={form.nama_cabang} onChange={e => setForm({ ...form, nama_cabang: e.target.value })} required style={{ width: '100%', boxSizing: 'border-box', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px' }} />
         </div>
         <div>
-          <label style={{ fontSize: '11px', fontWeight: '600', color: '#475569' }}>Task_Owner</label>
-          <select value={form.task_owner} onChange={e => setForm({ ...form, task_owner: e.target.value })} style={{ width: '100%', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px' }}>
+          <label style={{ display: 'block', fontSize: '11px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Task_Owner</label>
+          <select value={form.task_owner} onChange={e => setForm({ ...form, task_owner: e.target.value })} style={{ width: '100%', boxSizing: 'border-box', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '13px', background: '#fff' }}>
             <option value="IC Team">IC Team</option>
             <option value="Self SO Store">Self SO Store</option>
           </select>
         </div>
-        <button type="submit" style={{ background: '#4f46e5', color: '#fff', border: 'none', padding: '9px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', fontSize: '13px' }}>
+        <button type="submit" style={{ width: '100%', background: '#4f46e5', color: '#fff', border: 'none', padding: '9px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', fontSize: '13px' }}>
           <Plus size={16} /> Tambah
         </button>
       </form>
 
-      <div style={{ background: '#fff', padding: '18px', borderRadius: '10px', border: '1px solid #e2e8f0', overflowX: 'auto' }}>
+      <div style={{ background: '#fff', padding: isMobile ? '14px' : '18px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#f8fafc', padding: '7px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', width: '300px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#f8fafc', padding: '7px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', width: isMobile ? '100%' : '300px', boxSizing: 'border-box' }}>
             <Search size={15} color="#94a3b8" />
             <input placeholder="Cari nama cabang, kode, tipe, atau PIC..." value={search} onChange={e => setSearch(e.target.value)} style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', fontSize: '13px' }} />
           </div>
@@ -211,77 +230,79 @@ export default function MenuSource() {
           </div>
         </div>
 
-        <div style={{ minWidth: '1000px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: gridCols, background: '#1e3a5f', color: '#fff', padding: '10px', fontSize: '12px', fontWeight: 'bold', borderRadius: '6px 6px 0 0' }}>
-            <div>No</div>
-            <div>Kode_Toko</div>
-            <div>Tipe_Cabang</div>
-            <div>Nama_Cabang</div>
-            <div>Task_Owner</div>
-            <div>Start Date (SO)</div>
-            <div>Due Date (SO)</div>
-            <div>Progress KPI (Visit)</div>
-            <div>Hapus</div>
-          </div>
+        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+          <div style={{ minWidth: '1000px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: gridCols, background: '#1e3a5f', color: '#fff', padding: '10px', fontSize: '12px', fontWeight: 'bold', borderRadius: '6px 6px 0 0' }}>
+              <div>No</div>
+              <div>Kode_Toko</div>
+              <div>Tipe_Cabang</div>
+              <div>Nama_Cabang</div>
+              <div>Task_Owner</div>
+              <div>Start Date (SO)</div>
+              <div>Due Date (SO)</div>
+              <div>Progress KPI (Visit)</div>
+              <div>Hapus</div>
+            </div>
 
-          {filtered.map((item, idx) => {
-            const kpi = getInfoKpiCabang(item);
-            const jadwal = kpi.terbaru;
-            return (
-              <div key={item.id || idx} style={{ display: 'grid', gridTemplateColumns: gridCols, padding: '9px 10px', fontSize: '12.5px', borderBottom: '1px solid #f1f5f9', alignItems: 'center' }}>
-                <div style={{ color: '#64748b' }}>{idx + 1}</div>
-                <div style={{ fontWeight: '600' }}>{item.kode_toko || '-'}</div>
-                <div>{item.tipe_cabang}</div>
-                <div style={{ fontWeight: '700', color: '#0f172a' }}>{item.nama_cabang}</div>
-                <div style={{ color: '#475569', fontWeight: '600' }}>{formatOwner(item.task_owner)}</div>
-                <div style={{ color: jadwal ? '#0f172a' : '#94a3b8', fontWeight: jadwal ? '600' : '400' }}>
-                  {jadwal?.tanggal_plan || 'Belum dijadwal'}
+            {filtered.map((item, idx) => {
+              const kpi = getInfoKpiCabang(item);
+              const jadwal = kpi.terbaru;
+              return (
+                <div key={item.id || idx} style={{ display: 'grid', gridTemplateColumns: gridCols, padding: '9px 10px', fontSize: '12.5px', borderBottom: '1px solid #f1f5f9', alignItems: 'center' }}>
+                  <div style={{ color: '#64748b' }}>{idx + 1}</div>
+                  <div style={{ fontWeight: '600' }}>{item.kode_toko || '-'}</div>
+                  <div>{item.tipe_cabang}</div>
+                  <div style={{ fontWeight: '700', color: '#0f172a' }}>{item.nama_cabang}</div>
+                  <div style={{ color: '#475569', fontWeight: '600' }}>{formatOwner(item.task_owner)}</div>
+                  <div style={{ color: jadwal ? '#0f172a' : '#94a3b8', fontWeight: jadwal ? '600' : '400' }}>
+                    {jadwal?.tanggal_plan || 'Belum dijadwal'}
+                  </div>
+                  <div style={{ color: jadwal ? '#0f172a' : '#94a3b8', fontWeight: jadwal ? '600' : '400' }}>
+                    {jadwal?.tanggal_selesai || jadwal?.tanggal_plan || '-'}
+                  </div>
+                  <div>
+                    {kpi.totalVisitJadwal === 0 ? (
+                      <span style={{ color: '#94a3b8', fontSize: '11.5px' }}>Belum jadwal Visit</span>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <span style={{
+                          display: 'inline-block',
+                          width: 'fit-content',
+                          padding: '3px 8px',
+                          borderRadius: '10px',
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          background: kpi.visitDone >= 2 ? '#dcfce7' : kpi.visitDone === 1 ? '#fef3c7' : '#e0f2fe',
+                          color: kpi.visitDone >= 2 ? '#166534' : kpi.visitDone === 1 ? '#92400e' : '#0369a1'
+                        }}>
+                          {kpi.visitDone >= 2
+                            ? '✓ 2/2 Visit Lengkap (KPI)'
+                            : kpi.visitDone === 1
+                            ? 'Visit 1 Selesai (1/2 KPI)'
+                            : `Jadwal Visit ${kpi.totalVisitJadwal}x (0 Done)`}
+                        </span>
+                        {kpi.visitJadwal.slice(0, 2).map((v, vIdx) => {
+                          const tglMulai = v.tanggal_plan || '-';
+                          const tglAkhir = v.tanggal_selesai || v.tanggal_plan || '-';
+                          const rentang = tglMulai === tglAkhir ? tglMulai : `${tglMulai} s/d ${tglAkhir}`;
+                          return (
+                            <div key={vIdx} style={{ fontSize: '10.5px', color: v.status === 'Done' ? '#15803d' : '#64748b', fontWeight: '600' }}>
+                              • Visit {vIdx + 1}: {rentang} ({v.status})
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <button onClick={() => hapusCabang(item.id, item.nama_cabang)} style={{ background: '#fee2e2', color: '#dc2626', border: 'none', padding: '5px 7px', borderRadius: '6px', cursor: 'pointer' }}>
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
-                <div style={{ color: jadwal ? '#0f172a' : '#94a3b8', fontWeight: jadwal ? '600' : '400' }}>
-                  {jadwal?.tanggal_selesai || jadwal?.tanggal_plan || '-'}
-                </div>
-                <div>
-                  {kpi.totalVisitJadwal === 0 ? (
-                    <span style={{ color: '#94a3b8', fontSize: '11.5px' }}>Belum jadwal Visit</span>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                      <span style={{
-                        display: 'inline-block',
-                        width: 'fit-content',
-                        padding: '3px 8px',
-                        borderRadius: '10px',
-                        fontSize: '11px',
-                        fontWeight: '700',
-                        background: kpi.visitDone >= 2 ? '#dcfce7' : kpi.visitDone === 1 ? '#fef3c7' : '#e0f2fe',
-                        color: kpi.visitDone >= 2 ? '#166534' : kpi.visitDone === 1 ? '#92400e' : '#0369a1'
-                      }}>
-                        {kpi.visitDone >= 2
-                          ? '✓ 2/2 Visit Lengkap (KPI)'
-                          : kpi.visitDone === 1
-                          ? 'Visit 1 Selesai (1/2 KPI)'
-                          : `Jadwal Visit ${kpi.totalVisitJadwal}x (0 Done)`}
-                      </span>
-                      {kpi.visitJadwal.slice(0, 2).map((v, vIdx) => {
-                        const tglMulai = v.tanggal_plan || '-';
-                        const tglAkhir = v.tanggal_selesai || v.tanggal_plan || '-';
-                        const rentang = tglMulai === tglAkhir ? tglMulai : `${tglMulai} s/d ${tglAkhir}`;
-                        return (
-                          <div key={vIdx} style={{ fontSize: '10.5px', color: v.status === 'Done' ? '#15803d' : '#64748b', fontWeight: '600' }}>
-                            • Visit {vIdx + 1}: {rentang} ({v.status})
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <button onClick={() => hapusCabang(item.id, item.nama_cabang)} style={{ background: '#fee2e2', color: '#dc2626', border: 'none', padding: '5px 7px', borderRadius: '6px', cursor: 'pointer' }}>
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
