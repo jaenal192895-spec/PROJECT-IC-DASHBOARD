@@ -1,7 +1,7 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-/* === FULL MOBILE RESPONSIVE FIX UNTUK SEMUA MENU IC DASHBOARD 2027 === */
+/* === FULL MOBILE RESPONSIVE FIX (MASTER SOURCE & COMPLETED SO RAPI) === */
 @media (max-width: 767px) {
   html, body {
     overflow-x: hidden !important;
@@ -15,27 +15,37 @@
     box-sizing: border-box !important;
   }
 
-  /* Paksa SEMUA grid multi-kolom (form 2 kolom, 5 kolom, Master Source, Jadwal SO, Dokumen) menjadi 1 kolom penuh di HP */
-  .ic-main-content div[style*="grid-template-columns"]:not([style*="auto-fit"]):not([style*="135px"]):not([style*="45px"]):not([style*="60px"]):not([style*="1.8fr"]) {
+  /* 1. Ubah layout form & panel 2-kolom utama menjadi 1 kolom penuh di HP (Master Source, Jadwal, Adjustment, Dokumen) */
+  .ic-main-content form > div[style*="grid-template-columns"],
+  .ic-main-content > div[style*="grid-template-columns: 320px"],
+  .ic-main-content > div[style*="grid-template-columns: minmax"],
+  .ic-main-content div[style*="grid-template-columns: 1fr 1fr;"],
+  .ic-main-content div[style*="grid-template-columns: 1.4fr"],
+  .ic-main-content div[style*="grid-template-columns: 1fr 1fr 220px"] {
     grid-template-columns: 1fr !important;
     gap: 10px !important;
   }
 
-  /* Khusus kartu KPI Dashboard tampil 2 kolom sejajar yang pas di layar HP */
+  /* 2. Khusus kartu KPI Dashboard tampil 2 kolom sejajar */
   .ic-main-content div[style*="auto-fit"] {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 8px !important;
   }
 
-  /* Paksa semua kotak kartu & form tidak melebihi lebar layar HP */
+  /* 3. Khusus Menu Completed Hasil SO: pertahankan 4 kolom (Category | System | Actual | Diff) tetap sejajar ke samping seperti di PC */
+  .ic-main-content div[style*="grid-template-columns: 1fr 80px"],
+  .ic-main-content div[style*="grid-template-columns: 1.2fr"] {
+    grid-template-columns: 1.3fr 62px 62px 62px !important;
+    gap: 4px !important;
+    font-size: 12px !important;
+  }
+
+  /* Paksa form & baris input di Master Source / semua halaman otomatis turun baris (wrap) agar tidak terpotong ke kanan */
   .ic-main-content form,
+  .ic-main-content form > div,
   .ic-main-content > div > div {
     max-width: 100% !important;
     box-sizing: border-box !important;
-  }
-
-  /* Pastikan semua tombol/filter yang berjejer otomatis turun ke baris baru (wrap) */
-  .ic-main-content div[style*="display: flex"] {
     flex-wrap: wrap !important;
   }
 
@@ -44,11 +54,12 @@
   .ic-main-content select,
   .ic-main-content textarea {
     width: 100% !important;
+    min-width: 0 !important;
     max-width: 100% !important;
     box-sizing: border-box !important;
   }
 
-  /* Area tabel lebar bisa digeser mulus ke samping di dalam kartu tanpa memotong layar */
+  /* Area tabel lebar bisa digeser mulus ke samping di dalam kartu */
   .ic-main-content div[style*="overflow-x: auto"],
   .ic-main-content div[style*="overflowX: auto"] {
     width: 100% !important;
