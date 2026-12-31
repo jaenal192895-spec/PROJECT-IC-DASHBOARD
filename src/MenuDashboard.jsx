@@ -10,6 +10,7 @@ import {
   Clock,
   RefreshCw,
   Search,
+  TrendingUp,
 } from 'lucide-react';
 
 export default function MenuDashboard() {
@@ -61,7 +62,6 @@ export default function MenuDashboard() {
     (j) => selectedPeriode === 'ALL' || j.periode === selectedPeriode
   );
 
-  // Kumpulan nama cabang yang sedang dicentang di tabel Monitoring
   const jadwalTercentang = jadwalFilteredPeriode.filter((j) => selectedIds.includes(j.id));
   const isAllChecked =
     jadwalFilteredPeriode.length > 0 && jadwalTercentang.length === jadwalFilteredPeriode.length;
@@ -70,7 +70,6 @@ export default function MenuDashboard() {
     jadwalTercentang.map((j) => (j.nama_toko || '').trim().toUpperCase()).filter(Boolean)
   );
 
-  // Filter hasil_so berdasarkan periode DAN checkbox cabang yang dipilih
   const hasilFiltered = hasilSO.filter((h) => {
     const lolosPeriode = selectedPeriode === 'ALL' || (h.tgl_upload || '').startsWith(selectedPeriode);
     const nama = (h.location || h.nama_toko || '').trim().toUpperCase();
@@ -88,8 +87,6 @@ export default function MenuDashboard() {
     return tipe.includes('WH') || tipe.includes('WAREHOUSE') || nama.includes('WAREHOUSE');
   }).length;
 
-
-  // Acuan Jenis SO (Visit SO vs Self SO) dari Jadwal SO
   const mapJenisSOByNama = new Map();
   const mapJenisSOByKode = new Map();
   jadwalSO.forEach((j) => {
@@ -100,7 +97,6 @@ export default function MenuDashboard() {
     if (kodeKey && kodeKey !== '-') mapJenisSOByKode.set(kodeKey, jenis);
   });
 
-  // Kelompokkan cabang unik dari hasilFiltered
   const cabangUploadMap = new Map();
   hasilFiltered.forEach((row) => {
     const nama = (row.location || row.nama_toko || '').trim();
@@ -146,12 +142,12 @@ export default function MenuDashboard() {
   ).length;
   const selfResultPct = totalCabang > 0 ? ((selfUploadedCount / totalCabang) * 100).toFixed(1) : '0.0';
 
-  // 5. AVG SO RESULT (Total Gabungan Actual / System - sama persis dengan Menu Hasil)
+  // 5. AVG SO RESULT
   const totalActualAll = hasilFiltered.reduce((sum, r) => sum + Number(r.actual ?? r.qty_actual ?? 0), 0);
   const totalSystemAll = hasilFiltered.reduce((sum, r) => sum + Number(r.system ?? r.qty_system ?? 0), 0);
   const avgAccuracyNum = totalSystemAll > 0 ? (totalActualAll / totalSystemAll) * 100 : null;
 
-  // 6. AVG DISCREPANCY (Total Gabungan Diff Value / Value - sama persis dengan Menu Hasil)
+  // 6. AVG DISCREPANCY
   const totalValueAll = hasilFiltered.reduce((sum, r) => sum + Number(r.value ?? 0), 0);
   const totalDiffValueAll = hasilFiltered.reduce((sum, r) => sum + Number(r.diff_value ?? 0), 0);
   const avgDiscrepancyNum = totalValueAll > 0 ? (totalDiffValueAll / totalValueAll) * 100 : null;
@@ -160,6 +156,24 @@ export default function MenuDashboard() {
   const upcomingPlanCount = jadwalTercentang.filter((j) =>
     ['Planned', 'Plan'].includes((j.status || '').trim())
   ).length;
+
+  // 8. APPROVALS (Lengkap: CEO, SOM, SM, SK, IC dari jadwal_so)
+  const countCEO = jadwalTercentang.filter(
+    (j) => (j.approval_status || '').trim().toUpperCase() === 'CEO'
+  ).length;
+  const countSOM = jadwalTercentang.filter(
+    (j) => (j.approval_status || '').trim().toUpperCase() === 'SOM'
+  ).length;
+  const countSM = jadwalTercentang.filter(
+    (j) => (j.approval_status || '').trim().toUpperCase() === 'SM'
+  ).length;
+  const countSK = jadwalTercentang.filter(
+    (j) => (j.approval_status || '').trim().toUpperCase() === 'SK'
+  ).length;
+  const countIC = jadwalTercentang.filter(
+    (j) => (j.approval_status || '').trim().toUpperCase() === 'IC'
+  ).length;
+  const totalApprovals = countCEO + countSOM + countSM + countSK + countIC;
 
   const monitoringRows = jadwalFilteredPeriode.filter((row) => {
     const matchSearch =
@@ -231,7 +245,7 @@ export default function MenuDashboard() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '14px', marginBottom: '20px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px', marginBottom: '20px' }}>
         <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>TOTAL CABANG</span>
@@ -279,7 +293,7 @@ export default function MenuDashboard() {
           <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>From {completedCount} cabang uploaded</div>
         </div>
 
-                <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+        <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>AVG DISCREPANCY</span>
             <AlertTriangle size={16} color={avgDiscrepancyNum === null ? '#94a3b8' : avgDiscrepancyNum > -0.3 ? '#16a34a' : '#dc2626'} />
@@ -292,7 +306,6 @@ export default function MenuDashboard() {
           </div>
         </div>
 
-
         <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>UPCOMING PLAN</span>
@@ -300,6 +313,17 @@ export default function MenuDashboard() {
           </div>
           <div style={{ fontSize: '26px', fontWeight: '800', color: '#ca8a04' }}>{upcomingPlanCount}</div>
           <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>Dates scheduled</div>
+        </div>
+
+        <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span style={{ fontSize: '11px', fontWeight: '700', color: '#64748b' }}>APPROVALS</span>
+            <TrendingUp size={16} color="#2563eb" />
+          </div>
+          <div style={{ fontSize: '26px', fontWeight: '800', color: '#2563eb' }}>{totalApprovals}</div>
+          <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '4px', lineHeight: '1.4' }}>
+            {countCEO} CEO · {countSOM} SOM · {countSM} SM · {countSK} SK · {countIC} IC
+          </div>
         </div>
       </div>
 
@@ -333,27 +357,24 @@ export default function MenuDashboard() {
         </div>
 
         <div style={{ overflowX: 'auto' }}>
-          <div style={{ minWidth: '750px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '45px 120px 1fr 110px 110px 110px 120px', backgroundColor: '#1e3a8a', color: '#fff', padding: '10px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '700', alignItems: 'center' }}>
-              <div>
-                <input type="checkbox" checked={isAllChecked} onChange={toggleSelectAll} title="Pilih / Hapus Semua" />
-              </div>
+          <div style={{ minWidth: '830px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '45px 115px 1fr 100px 105px 105px 115px 95px', backgroundColor: '#1e3a8a', color: '#fff', padding: '10px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: '700', alignItems: 'center' }}>
+              <div><input type="checkbox" checked={isAllChecked} onChange={toggleSelectAll} title="Pilih / Hapus Semua" /></div>
               <div>Kode Toko</div>
               <div>Nama Cabang</div>
               <div style={{ textAlign: 'center' }}>Jenis SO</div>
               <div style={{ textAlign: 'center' }}>Start Date</div>
               <div style={{ textAlign: 'center' }}>Due Date</div>
               <div style={{ textAlign: 'center' }}>Status</div>
+              <div style={{ textAlign: 'center' }}>Approval</div>
             </div>
 
             {monitoringRows.length === 0 ? (
               <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>Tidak ada jadwal SO yang sesuai filter.</div>
             ) : (
               monitoringRows.map((row) => (
-                <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '45px 120px 1fr 110px 110px 110px 120px', padding: '11px 12px', borderBottom: '1px solid #f1f5f9', fontSize: '13px', alignItems: 'center' }}>
-                  <div>
-                    <input type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectRow(row.id)} />
-                  </div>
+                <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '45px 115px 1fr 100px 105px 105px 115px 95px', padding: '11px 12px', borderBottom: '1px solid #f1f5f9', fontSize: '13px', alignItems: 'center' }}>
+                  <div><input type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectRow(row.id)} /></div>
                   <div style={{ color: '#2563eb', fontWeight: '700' }}>{row.kode_toko || '-'}</div>
                   <div style={{ fontWeight: '700', color: '#0f172a' }}>{row.nama_toko}</div>
                   <div style={{ textAlign: 'center', color: '#475569' }}>{row.jenis_so}</div>
@@ -362,6 +383,11 @@ export default function MenuDashboard() {
                   <div style={{ textAlign: 'center' }}>
                     <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '11.5px', fontWeight: '700', backgroundColor: row.status === 'Done' ? '#dcfce7' : row.status === 'On-Progress' ? '#dbeafe' : '#fef9c3', color: row.status === 'Done' ? '#166534' : row.status === 'On-Progress' ? '#1e40af' : '#854d0e' }}>
                       {row.status === 'Planned' ? 'Plan' : row.status}
+                    </span>
+                  </div>
+                  <div style={{ textAlign: 'center' }}>
+                    <span style={{ padding: '3px 9px', borderRadius: '10px', fontSize: '11px', fontWeight: '700', backgroundColor: row.approval_status === 'CEO' ? '#dbeafe' : row.approval_status && row.approval_status !== 'Pending' ? '#fef3c7' : '#f1f5f9', color: row.approval_status === 'CEO' ? '#1e40af' : '#334155' }}>
+                      {row.approval_status || 'Pending'}
                     </span>
                   </div>
                 </div>
@@ -380,11 +406,7 @@ export default function MenuDashboard() {
         <div style={{ overflowX: 'auto' }}>
           <div style={{ minWidth: '650px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '60px 130px 150px 1fr 120px', backgroundColor: '#f8fafc', padding: '9px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '700', color: '#475569' }}>
-              <div>No</div>
-              <div>Kode Toko</div>
-              <div>Tipe Cabang</div>
-              <div>Nama Cabang</div>
-              <div style={{ textAlign: 'right' }}>Task Owner</div>
+              <div>No</div><div>Kode Toko</div><div>Tipe Cabang</div><div>Nama Cabang</div><div style={{ textAlign: 'right' }}>Task Owner</div>
             </div>
 
             {cabangBelumTerjadwal.map((cab, idx) => (
