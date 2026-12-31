@@ -255,7 +255,7 @@ export default function App() {
           </header>
         )}
 
-        <main style={{ flex: 1, width: '100%', overflowX: 'hidden' }}>
+                <main className="ic-main-content" style={{ flex: 1, width: '100%', overflowX: 'hidden' }}>
           {activeTab === 'dashboard' && <MenuDashboard currentUser={currentUser} />}
           {activeTab === 'source' && <MenuSource currentUser={currentUser} />}
           {activeTab === 'jadwal' && <MenuJadwal currentUser={currentUser} />}
