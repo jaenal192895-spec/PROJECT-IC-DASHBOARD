@@ -1,7 +1,7 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-/* === SAFE MOBILE RESPONSIVE UNTUK SEMUA MENU IC DASHBOARD 2027 === */
+/* === MOBILE RESPONSIVE FIX: JADWAL SO, HASIL SO (REMARKS), & BERITA ACARA === */
 @media (max-width: 767px) {
   html, body {
     overflow-x: hidden !important;
@@ -14,29 +14,30 @@
     box-sizing: border-box !important;
   }
 
-  /* Hanya panel layout 2-kolom utama & form multi-kolom yang dijadikan 1 kolom di HP */
-  .ic-main-content > div[style*="grid-template-columns: 320px"],
-  .ic-main-content > div[style*="grid-template-columns: minmax"],
+  /* 1. Perbaiki Jadwal SO (320px 1fr) & Berita Acara (minmax(310px, 380px) 1fr) agar 1 kolom penuh di HP */
+  .ic-main-content div[style*="320px"],
+  .ic-main-content div[style*="minmax(310px"],
   .ic-main-content form > div[style*="grid-template-columns"],
   .ic-main-content div[style*="grid-template-columns: 1.4fr"],
   .ic-main-content div[style*="grid-template-columns: 1fr 1fr 220px"] {
     grid-template-columns: 1fr !important;
-    gap: 10px !important;
+    gap: 12px !important;
   }
 
-  /* Kartu KPI Dashboard tampil 2 kolom sejajar */
+  /* 2. Kartu KPI Dashboard tampil 2 kolom sejajar */
   .ic-main-content div[style*="auto-fit"] {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 8px !important;
   }
 
+  /* 3. Pastikan semua kartu & kontainer tidak melebar melebihi layar HP */
   .ic-main-content form,
   .ic-main-content > div > div {
     max-width: 100% !important;
     box-sizing: border-box !important;
   }
 
-  /* Pastikan baris tombol & filter otomatis turun ke baris baru */
+  /* 4. Baris tombol & filter otomatis turun ke baris baru */
   .ic-main-content div[style*="display: flex"] {
     flex-wrap: wrap !important;
   }
@@ -48,11 +49,11 @@
     box-sizing: border-box !important;
   }
 
-  /* Area tabel bisa digeser horizontal penuh sampai kolom paling kanan (Remarks) */
+  /* 5. Perbaiki scroll horizontal tabel Hasil Stock Opname agar kolom paling kanan (Remarks) muncul penuh */
   .ic-main-content div[style*="overflow-x: auto"],
   .ic-main-content div[style*="overflowX: auto"] {
     width: 100% !important;
-    max-width: 100% !important;
+    max-width: calc(100vw - 48px) !important;
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch !important;
     display: block !important;
