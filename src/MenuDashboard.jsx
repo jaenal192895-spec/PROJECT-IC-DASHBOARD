@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from './supabase';
+import { getCache, setCache, fetchAllRows } from './dataCache';
 import {
   Building2,
   CheckCircle2,
@@ -14,28 +15,66 @@ import {
 } from 'lucide-react';
 
 export default function MenuDashboard() {
-  const [masterCabang, setMasterCabang] = useState([]);
-  const [jadwalSO, setJadwalSO] = useState([]);
-  const [hasilSO, setHasilSO] = useState([]);
+  const [masterCabang, setMasterCabang] = useState(
+    () => getCache('master_cabang') || []
+  );
+  const [jadwalSO, setJadwalSO] = useState(() => getCache('jadwal_so') || []);
+  const [hasilSO, setHasilSO] = useState(() => getCache('hasil_so') || []);
   const [selectedPeriode, setSelectedPeriode] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [filterJenis, setFilterJenis] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [selectedIds, setSelectedIds] = useState([]);
+  const [selectedIds, setSelectedIds] = useState(() =>
+    (getCache('jadwal_so') || []).map((j) => j.id)
+  );
+  const [halamanMon, setHalamanMon] = useState(1);
+  const [halamanBelum, setHalamanBelum] = useState(1);
+  const perHalaman = 100;
   const [loading, setLoading] = useState(false);
 
-  const loadDashboardData = async () => {
+  const loadDashboardData = async (forceRefresh = false) => {
+    if (
+      !forceRefresh &&
+      getCache('master_cabang') &&
+      getCache('jadwal_so') &&
+      getCache('hasil_so')
+    ) {
+      const cList = getCache('master_cabang');
+      const jList = getCache('jadwal_so');
+      const hList = getCache('hasil_so');
+      setMasterCabang(cList);
+      setJadwalSO(jList);
+      setHasilSO(hList);
+      setSelectedIds(jList.map((j) => j.id));
+      return;
+    }
+
     setLoading(true);
     try {
-      const [{ data: cabData }, { data: jadData }, { data: hasData }] = await Promise.all([
-        supabase.from('master_cabang').select('*').order('kode_toko', { ascending: true }),
-        supabase.from('jadwal_so').select('*').order('tanggal_plan', { ascending: true }),
-        supabase.from('hasil_so').select('*').limit(10000),
+      const [{ data: cabData }, { data: jadData }, listHas] = await Promise.all([
+        supabase
+          .from('master_cabang')
+          .select('*')
+          .order('kode_toko', { ascending: true }),
+        supabase
+          .from('jadwal_so')
+          .select('*')
+          .order('tanggal_plan', { ascending: true }),
+        fetchAllRows(
+          supabase,
+          'hasil_so',
+          'id, tgl_upload, location, kode_toko, category, actual, system, value, diff, diff_value',
+          'id',
+          false
+        ),
       ]);
 
       const listCab = cabData || [];
       const listJad = jadData || [];
-      const listHas = hasData || [];
+
+      setCache('master_cabang', listCab);
+      setCache('jadwal_so', listJad);
+      setCache('hasil_so', listHas);
 
       setMasterCabang(listCab);
       setJadwalSO(listJad);
@@ -48,13 +87,15 @@ export default function MenuDashboard() {
   };
 
   useEffect(() => {
-    loadDashboardData();
+    loadDashboardData(false);
   }, []);
 
   const periodeList = Array.from(
     new Set([
       ...jadwalSO.map((j) => j.periode).filter(Boolean),
-      ...hasilSO.map((h) => (h.tgl_upload || '').slice(0, 7)).filter((p) => p.length === 7),
+      ...hasilSO
+        .map((h) => (h.tgl_upload || '').slice(0, 7))
+        .filter((p) => p.length === 7),
     ])
   ).sort();
 
@@ -62,29 +103,43 @@ export default function MenuDashboard() {
     (j) => selectedPeriode === 'ALL' || j.periode === selectedPeriode
   );
 
-  const jadwalTercentang = jadwalFilteredPeriode.filter((j) => selectedIds.includes(j.id));
+  const jadwalTercentang = jadwalFilteredPeriode.filter((j) =>
+    selectedIds.includes(j.id)
+  );
   const isAllChecked =
-    jadwalFilteredPeriode.length > 0 && jadwalTercentang.length === jadwalFilteredPeriode.length;
+    jadwalFilteredPeriode.length > 0 &&
+    jadwalTercentang.length === jadwalFilteredPeriode.length;
 
   const setNamaTercentang = new Set(
-    jadwalTercentang.map((j) => (j.nama_toko || '').trim().toUpperCase()).filter(Boolean)
+    jadwalTercentang
+      .map((j) => (j.nama_toko || '').trim().toUpperCase())
+      .filter(Boolean)
   );
 
   const hasilFiltered = hasilSO.filter((h) => {
-    const lolosPeriode = selectedPeriode === 'ALL' || (h.tgl_upload || '').startsWith(selectedPeriode);
+    const lolosPeriode =
+      selectedPeriode === 'ALL' ||
+      (h.tgl_upload || '').startsWith(selectedPeriode);
     const nama = (h.location || h.nama_toko || '').trim().toUpperCase();
     const lolosCentang = isAllChecked ? true : setNamaTercentang.has(nama);
     return lolosPeriode && lolosCentang;
   });
 
-  // 1. TOTAL CABANG
   const totalCabang = masterCabang.length;
-  const countBoutique = masterCabang.filter((c) => (c.tipe_cabang || '').toUpperCase().includes('BOUTIQUE')).length;
-  const countDeptStore = masterCabang.filter((c) => (c.tipe_cabang || '').toUpperCase().includes('DEPT')).length;
+  const countBoutique = masterCabang.filter((c) =>
+    (c.tipe_cabang || '').toUpperCase().includes('BOUTIQUE')
+  ).length;
+  const countDeptStore = masterCabang.filter((c) =>
+    (c.tipe_cabang || '').toUpperCase().includes('DEPT')
+  ).length;
   const countWH = masterCabang.filter((c) => {
     const tipe = (c.tipe_cabang || '').toUpperCase();
     const nama = (c.nama_cabang || '').toUpperCase();
-    return tipe.includes('WH') || tipe.includes('WAREHOUSE') || nama.includes('WAREHOUSE');
+    return (
+      tipe.includes('WH') ||
+      tipe.includes('WAREHOUSE') ||
+      nama.includes('WAREHOUSE')
+    );
   }).length;
 
   const mapJenisSOByNama = new Map();
@@ -107,7 +162,9 @@ export default function MenuDashboard() {
     if (!cabangUploadMap.has(key)) {
       const jenisAcuan =
         mapJenisSOByNama.get(key) ||
-        (kode && kode !== '-' ? mapJenisSOByKode.get(kode.toUpperCase()) : null) ||
+        (kode && kode !== '-'
+          ? mapJenisSOByKode.get(kode.toUpperCase())
+          : null) ||
         'Visit SO';
 
       cabangUploadMap.set(key, {
@@ -120,44 +177,58 @@ export default function MenuDashboard() {
 
   const listCabangUploaded = Array.from(cabangUploadMap.values());
 
-  // 2. COMPLETED SO
   const completedCount = listCabangUploaded.length;
-  const completedPct = totalCabang > 0 ? ((completedCount / totalCabang) * 100).toFixed(1) : '0.0';
+  const completedPct =
+    totalCabang > 0 ? ((completedCount / totalCabang) * 100).toFixed(1) : '0.0';
 
-  // 3. VISIT SO RESULT
   const visitUploadedCount = listCabangUploaded.filter((c) =>
     c.jenis_so.toLowerCase().includes('visit')
   ).length;
   const visitPlannedCount = jadwalTercentang.filter((j) =>
     (j.jenis_so || '').toLowerCase().includes('visit')
   ).length;
-  const visitResultPct = totalCabang > 0 ? ((visitUploadedCount / totalCabang) * 100).toFixed(1) : '0.0';
+  const visitResultPct =
+    totalCabang > 0
+      ? ((visitUploadedCount / totalCabang) * 100).toFixed(1)
+      : '0.0';
 
-  // 4. SELF SO RESULT
   const selfUploadedCount = listCabangUploaded.filter((c) =>
     c.jenis_so.toLowerCase().includes('self')
   ).length;
   const selfPlannedCount = jadwalTercentang.filter((j) =>
     (j.jenis_so || '').toLowerCase().includes('self')
   ).length;
-  const selfResultPct = totalCabang > 0 ? ((selfUploadedCount / totalCabang) * 100).toFixed(1) : '0.0';
+  const selfResultPct =
+    totalCabang > 0
+      ? ((selfUploadedCount / totalCabang) * 100).toFixed(1)
+      : '0.0';
 
-  // 5. AVG SO RESULT
-  const totalActualAll = hasilFiltered.reduce((sum, r) => sum + Number(r.actual ?? r.qty_actual ?? 0), 0);
-  const totalSystemAll = hasilFiltered.reduce((sum, r) => sum + Number(r.system ?? r.qty_system ?? 0), 0);
-  const avgAccuracyNum = totalSystemAll > 0 ? (totalActualAll / totalSystemAll) * 100 : null;
+  const totalActualAll = hasilFiltered.reduce(
+    (sum, r) => sum + Number(r.actual ?? r.qty_actual ?? 0),
+    0
+  );
+  const totalSystemAll = hasilFiltered.reduce(
+    (sum, r) => sum + Number(r.system ?? r.qty_system ?? 0),
+    0
+  );
+  const avgAccuracyNum =
+    totalSystemAll > 0 ? (totalActualAll / totalSystemAll) * 100 : null;
 
-  // 6. AVG DISCREPANCY
-  const totalValueAll = hasilFiltered.reduce((sum, r) => sum + Number(r.value ?? 0), 0);
-  const totalDiffValueAll = hasilFiltered.reduce((sum, r) => sum + Number(r.diff_value ?? 0), 0);
-  const avgDiscrepancyNum = totalValueAll > 0 ? (totalDiffValueAll / totalValueAll) * 100 : null;
+  const totalValueAll = hasilFiltered.reduce(
+    (sum, r) => sum + Number(r.value ?? 0),
+    0
+  );
+  const totalDiffValueAll = hasilFiltered.reduce(
+    (sum, r) => sum + Number(r.diff_value ?? 0),
+    0
+  );
+  const avgDiscrepancyNum =
+    totalValueAll > 0 ? (totalDiffValueAll / totalValueAll) * 100 : null;
 
-  // 7. UPCOMING PLAN
   const upcomingPlanCount = jadwalTercentang.filter((j) =>
     ['Planned', 'Plan'].includes((j.status || '').trim())
   ).length;
 
-  // 8. APPROVALS (Lengkap: CEO, SOM, SM, SK, IC dari jadwal_so)
   const countCEO = jadwalTercentang.filter(
     (j) => (j.approval_status || '').trim().toUpperCase() === 'CEO'
   ).length;
@@ -184,13 +255,34 @@ export default function MenuDashboard() {
     return matchSearch && matchJenis && matchStatus;
   });
 
-  const namaTerjadwalSet = new Set(jadwalSO.map((j) => (j.nama_toko || '').trim().toUpperCase()));
+  const totalHalMon = Math.max(1, Math.ceil(monitoringRows.length / perHalaman));
+  const halMonAman = Math.min(halamanMon, totalHalMon);
+  const monitoringRowsPage = monitoringRows.slice(
+    (halMonAman - 1) * perHalaman,
+    halMonAman * perHalaman
+  );
+
+  const namaTerjadwalSet = new Set(
+    jadwalSO.map((j) => (j.nama_toko || '').trim().toUpperCase())
+  );
   const cabangBelumTerjadwal = masterCabang.filter(
     (c) => !namaTerjadwalSet.has((c.nama_cabang || '').trim().toUpperCase())
   );
 
+  const totalHalBelum = Math.max(
+    1,
+    Math.ceil(cabangBelumTerjadwal.length / perHalaman)
+  );
+  const halBelumAman = Math.min(halamanBelum, totalHalBelum);
+  const cabangBelumPage = cabangBelumTerjadwal.slice(
+    (halBelumAman - 1) * perHalaman,
+    halBelumAman * perHalaman
+  );
+
   const toggleSelectRow = (id) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
   const toggleSelectAll = () => {
@@ -202,7 +294,11 @@ export default function MenuDashboard() {
   };
 
   const formatRupiah = (val) =>
-    new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val || 0);
+    new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      minimumFractionDigits: 0,
+    }).format(val || 0);
   return (
     <div style={{ padding: '24px', fontFamily: 'Inter, system-ui, sans-serif', color: '#0f172a', backgroundColor: '#f8fafc', minHeight: '100vh' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
@@ -232,13 +328,24 @@ export default function MenuDashboard() {
         </div>
 
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <select value={selectedPeriode} onChange={(e) => setSelectedPeriode(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '600', backgroundColor: '#fff' }}>
+          <select
+            value={selectedPeriode}
+            onChange={(e) => {
+              setSelectedPeriode(e.target.value);
+              setHalamanMon(1);
+            }}
+            style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '600', backgroundColor: '#fff' }}
+          >
             <option value="ALL">Semua Periode</option>
             {periodeList.map((p) => (
               <option key={p} value={p}>{p}</option>
             ))}
           </select>
-          <button onClick={loadDashboardData} disabled={loading} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', border: 'none', backgroundColor: '#2563eb', color: '#fff', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>
+          <button
+            onClick={() => loadDashboardData(true)}
+            disabled={loading}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', border: 'none', backgroundColor: '#2563eb', color: '#fff', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+          >
             <RefreshCw size={14} />
             {loading ? 'Memuat...' : 'Refresh Data'}
           </button>
@@ -326,7 +433,6 @@ export default function MenuDashboard() {
           </div>
         </div>
       </div>
-
       <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px 20px', marginBottom: '20px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -339,14 +445,36 @@ export default function MenuDashboard() {
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0 10px', backgroundColor: '#fff' }}>
               <Search size={14} color="#64748b" />
-              <input placeholder="Cari cabang..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ border: 'none', outline: 'none', padding: '7px 8px', fontSize: '12.5px', width: '150px' }} />
+              <input
+                placeholder="Cari cabang..."
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setHalamanMon(1);
+                }}
+                style={{ border: 'none', outline: 'none', padding: '7px 8px', fontSize: '12.5px', width: '150px' }}
+              />
             </div>
-            <select value={filterJenis} onChange={(e) => setFilterJenis(e.target.value)} style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}>
+            <select
+              value={filterJenis}
+              onChange={(e) => {
+                setFilterJenis(e.target.value);
+                setHalamanMon(1);
+              }}
+              style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}
+            >
               <option value="ALL">Semua Jenis SO</option>
               <option value="Visit SO">Visit SO</option>
               <option value="Self SO">Self SO</option>
             </select>
-            <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}>
+            <select
+              value={filterStatus}
+              onChange={(e) => {
+                setFilterStatus(e.target.value);
+                setHalamanMon(1);
+              }}
+              style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12.5px', fontWeight: '600' }}
+            >
               <option value="ALL">Semua Status</option>
               <option value="Planned">Plan</option>
               <option value="On-Progress">On-Progress</option>
@@ -369,10 +497,10 @@ export default function MenuDashboard() {
               <div style={{ textAlign: 'center' }}>Approval</div>
             </div>
 
-            {monitoringRows.length === 0 ? (
+            {monitoringRowsPage.length === 0 ? (
               <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>Tidak ada jadwal SO yang sesuai filter.</div>
             ) : (
-              monitoringRows.map((row) => (
+              monitoringRowsPage.map((row) => (
                 <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '45px 115px 1fr 100px 105px 105px 115px 95px', padding: '11px 12px', borderBottom: '1px solid #f1f5f9', fontSize: '13px', alignItems: 'center' }}>
                   <div><input type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectRow(row.id)} /></div>
                   <div style={{ color: '#2563eb', fontWeight: '700' }}>{row.kode_toko || '-'}</div>
@@ -395,6 +523,32 @@ export default function MenuDashboard() {
             )}
           </div>
         </div>
+
+        {totalHalMon > 1 && (
+          <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', color: '#475569' }}>
+            <span>
+              Halaman <b>{halMonAman}</b> dari <b>{totalHalMon}</b> (Total {monitoringRows.length} Jadwal)
+            </span>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => setHalamanMon((p) => Math.max(1, p - 1))}
+                disabled={halMonAman === 1}
+                style={{ padding: '5px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', background: halMonAman === 1 ? '#f8fafc' : '#fff', cursor: halMonAman === 1 ? 'not-allowed' : 'pointer', fontWeight: '600' }}
+              >
+                ← Sebelumnya
+              </button>
+              <button
+                type="button"
+                onClick={() => setHalamanMon((p) => Math.min(totalHalMon, p + 1))}
+                disabled={halMonAman === totalHalMon}
+                style={{ padding: '5px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', background: halMonAman === totalHalMon ? '#f8fafc' : '#fff', cursor: halMonAman === totalHalMon ? 'not-allowed' : 'pointer', fontWeight: '600' }}
+              >
+                Berikutnya →
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px 20px' }}>
@@ -409,9 +563,9 @@ export default function MenuDashboard() {
               <div>No</div><div>Kode Toko</div><div>Tipe Cabang</div><div>Nama Cabang</div><div style={{ textAlign: 'right' }}>Task Owner</div>
             </div>
 
-            {cabangBelumTerjadwal.map((cab, idx) => (
+            {cabangBelumPage.map((cab, idx) => (
               <div key={cab.id || idx} style={{ display: 'grid', gridTemplateColumns: '60px 130px 150px 1fr 120px', padding: '10px 12px', borderBottom: '1px solid #f1f5f9', fontSize: '13px', alignItems: 'center' }}>
-                <div style={{ color: '#64748b' }}>{idx + 1}</div>
+                <div style={{ color: '#64748b' }}>{(halBelumAman - 1) * perHalaman + idx + 1}</div>
                 <div style={{ color: '#2563eb', fontWeight: '700' }}>{cab.kode_toko || '-'}</div>
                 <div style={{ color: '#64748b', fontSize: '12px', fontWeight: '600' }}>{cab.tipe_cabang}</div>
                 <div style={{ fontWeight: '700' }}>{cab.nama_cabang}</div>
@@ -420,6 +574,32 @@ export default function MenuDashboard() {
             ))}
           </div>
         </div>
+
+        {totalHalBelum > 1 && (
+          <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', color: '#475569' }}>
+            <span>
+              Halaman <b>{halBelumAman}</b> dari <b>{totalHalBelum}</b> (Total {cabangBelumTerjadwal.length} Cabang)
+            </span>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => setHalamanBelum((p) => Math.max(1, p - 1))}
+                disabled={halBelumAman === 1}
+                style={{ padding: '5px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', background: halBelumAman === 1 ? '#f8fafc' : '#fff', cursor: halBelumAman === 1 ? 'not-allowed' : 'pointer', fontWeight: '600' }}
+              >
+                ← Sebelumnya
+              </button>
+              <button
+                type="button"
+                onClick={() => setHalamanBelum((p) => Math.min(totalHalBelum, p + 1))}
+                disabled={halBelumAman === totalHalBelum}
+                style={{ padding: '5px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', background: halBelumAman === totalHalBelum ? '#f8fafc' : '#fff', cursor: halBelumAman === totalHalBelum ? 'not-allowed' : 'pointer', fontWeight: '600' }}
+              >
+                Berikutnya →
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
