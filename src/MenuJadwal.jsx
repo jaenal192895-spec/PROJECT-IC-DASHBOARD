@@ -8,6 +8,13 @@ export default function MenuJadwal() {
   const [cariCabang, setCariCabang] = useState('');
   const [showDropdown, setShowDropdown] = useState(false);
 
+  // State untuk ceklis pilih semua cabang sekaligus di form
+  const [pilihSemuaCabang, setPilihSemuaCabang] = useState(false);
+
+  // State untuk filter ceklis Type SO di daftar jadwal
+  const daftarTypeSO = ['Visit SO', 'Self SO'];
+  const [filterTypes, setFilterTypes] = useState(['Visit SO', 'Self SO']);
+
   const [form, setForm] = useState({
     kode_toko: '',
     nama_toko: '',
@@ -49,16 +56,52 @@ export default function MenuJadwal() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    // Mode pilih semua cabang sekaligus
+    if (pilihSemuaCabang) {
+      if (masterCabang.length === 0) {
+        alert('Data cabang di Master Source masih kosong!');
+        return;
+      }
+
+      const payloads = masterCabang.map((cab) => ({
+        kode_toko: cab.kode_toko || '-',
+        nama_toko: cab.nama_cabang,
+        jenis_so: form.jenis_so,
+        tanggal_plan: form.tanggal_plan,
+        tanggal_selesai: form.tanggal_selesai || form.tanggal_plan,
+        periode: form.tanggal_plan ? form.tanggal_plan.slice(0, 7) : '2027-01',
+        minggu_ke: 'SO Schedule',
+        status: form.status,
+        approval_status: form.approval_status
+      }));
+
+      const { error } = await supabase.from('jadwal_so').insert(payloads);
+      if (!error) {
+        alert(`Berhasil menambahkan jadwal SO untuk ${payloads.length} cabang sekaligus!`);
+        setForm({ ...form, kode_toko: '', nama_toko: '', tanggal_plan: '', tanggal_selesai: '' });
+        setCariCabang('');
+        setPilihSemuaCabang(false);
+        loadData();
+      } else {
+        alert('Gagal menyimpan jadwal massal: ' + error.message);
+      }
+      return;
+    }
+
+    // Mode 1 cabang satuan
     if (!form.nama_toko) {
       alert('Silakan pilih cabang terlebih dahulu dari daftar pencarian!');
       return;
     }
+
     const payload = {
       ...form,
       periode: form.tanggal_plan ? form.tanggal_plan.slice(0, 7) : '2027-01',
       minggu_ke: 'SO Schedule',
       tanggal_selesai: form.tanggal_selesai || form.tanggal_plan
     };
+
     const { error } = await supabase.from('jadwal_so').insert([payload]);
     if (!error) {
       alert('Jadwal SO berhasil ditambahkan!');
@@ -67,6 +110,31 @@ export default function MenuJadwal() {
       loadData();
     } else {
       alert('Gagal menyimpan: ' + error.message);
+    }
+  };
+
+  // Fungsi edit langsung Start Date & Due Date
+  const ubahTanggal = async (id, field, nilaiBaru, itemSaatIni) => {
+    if (!nilaiBaru) return;
+
+    const updateData = { [field]: nilaiBaru };
+
+    if (field === 'tanggal_plan') {
+      updateData.periode = nilaiBaru.slice(0, 7);
+      if (itemSaatIni.tanggal_selesai && itemSaatIni.tanggal_selesai < nilaiBaru) {
+        updateData.tanggal_selesai = nilaiBaru;
+      }
+    }
+
+    const { error } = await supabase
+      .from('jadwal_so')
+      .update(updateData)
+      .eq('id', id);
+
+    if (!error) {
+      loadData();
+    } else {
+      alert('Gagal memperbarui tanggal: ' + error.message);
     }
   };
 
@@ -101,17 +169,34 @@ export default function MenuJadwal() {
     const diffHari = Math.round((d2 - d1) / (1000 * 60 * 60 * 24)) + 1;
     return `${diffHari > 0 ? diffHari : 1} Hari`;
   };
+  // Handler ceklis filter Type SO
+  const toggleFilterType = (type) => {
+    if (filterTypes.includes(type)) {
+      setFilterTypes(filterTypes.filter((t) => t !== type));
+    } else {
+      setFilterTypes([...filterTypes, type]);
+    }
+  };
+
+  const toggleSemuaType = (checked) => {
+    setFilterTypes(checked ? [...daftarTypeSO] : []);
+  };
 
   const filteredCabang = masterCabang.filter(c =>
     (c.nama_cabang || '').toLowerCase().includes(cariCabang.toLowerCase()) ||
     (c.kode_toko || '').toLowerCase().includes(cariCabang.toLowerCase())
   );
 
+  // Filter jadwal yang ditampilkan berdasarkan ceklis Type SO
+  const jadwalFiltered = jadwal.filter(item =>
+    filterTypes.includes(item.jenis_so)
+  );
+
   const totalToko = jadwal.length;
   const totalDone = jadwal.filter(j => j.status === 'Done').length;
   const persenKunjungan = totalToko > 0 ? Math.round((totalDone / totalToko) * 100) : 0;
 
-  const gridCols = '1.8fr 95px 95px 65px 85px 125px 100px 45px';
+  const gridCols = '1.7fr 118px 118px 65px 82px 120px 95px 42px';
 
   return (
     <div style={{ padding: '24px' }}>
@@ -131,49 +216,70 @@ export default function MenuJadwal() {
         <form onSubmit={handleSubmit} style={{ background: '#fff', padding: '20px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <h3 style={{ fontWeight: 'bold', fontSize: '16px', margin: 0 }}>Form Jadwal Baru SO</h3>
 
-          <div style={{ position: 'relative' }}>
-            <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '4px' }}>
-              Cari Kode / Nama Cabang *
-            </label>
-            <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0 8px', background: '#fff' }}>
-              <Search size={15} color="#64748b" />
-              <input
-                placeholder="Ketik kode atau nama toko..."
-                value={cariCabang}
-                onFocus={() => setShowDropdown(true)}
-                onChange={(e) => {
-                  setCariCabang(e.target.value);
-                  setShowDropdown(true);
-                }}
-                style={{ width: '100%', padding: '8px', border: 'none', outline: 'none', fontSize: '13px' }}
-              />
-            </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', background: pilihSemuaCabang ? '#eff6ff' : '#f8fafc', padding: '9px 10px', borderRadius: '6px', border: pilihSemuaCabang ? '1px solid #93c5fd' : '1px solid #e2e8f0', cursor: 'pointer', fontSize: '12.5px', fontWeight: '600', color: pilihSemuaCabang ? '#1e40af' : '#334155' }}>
+            <input
+              type="checkbox"
+              checked={pilihSemuaCabang}
+              onChange={(e) => {
+                setPilihSemuaCabang(e.target.checked);
+                if (e.target.checked) setShowDropdown(false);
+              }}
+              style={{ width: '15px', height: '15px', cursor: 'pointer' }}
+            />
+            <span>Pilih semua cabang/toko sekaligus ({masterCabang.length} Toko)</span>
+          </label>
 
-            {showDropdown && (
-              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, maxHeight: '210px', overflowY: 'auto', background: '#fff', border: '1px solid #cbd5e1', borderRadius: '6px', boxShadow: '0 8px 20px rgba(0,0,0,0.12)', zIndex: 20, marginTop: '4px' }}>
-                {filteredCabang.length === 0 ? (
-                  <div style={{ padding: '10px', fontSize: '12px', color: '#64748b' }}>
-                    Cabang tidak ditemukan di Master Source.
-                  </div>
-                ) : (
-                  filteredCabang.map((c, i) => (
-                    <div
-                      key={i}
-                      onClick={() => pilihCabang(c)}
-                      style={{ padding: '8px 12px', fontSize: '12.5px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9', background: form.nama_toko === c.nama_cabang ? '#eff6ff' : '#fff' }}
-                    >
-                      <div style={{ fontWeight: '700', color: '#0f172a' }}>{c.nama_cabang}</div>
-                      <div style={{ fontSize: '11px', color: '#64748b' }}>{c.kode_toko || '-'} • {c.tipe_cabang}</div>
-                    </div>
-                  ))
-                )}
+          {!pilihSemuaCabang && (
+            <div style={{ position: 'relative' }}>
+              <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '4px' }}>
+                Cari Kode / Nama Cabang *
+              </label>
+              <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0 8px', background: '#fff' }}>
+                <Search size={15} color="#64748b" />
+                <input
+                  placeholder="Ketik kode atau nama toko..."
+                  value={cariCabang}
+                  onFocus={() => setShowDropdown(true)}
+                  onChange={(e) => {
+                    setCariCabang(e.target.value);
+                    setShowDropdown(true);
+                  }}
+                  style={{ width: '100%', padding: '8px', border: 'none', outline: 'none', fontSize: '13px' }}
+                />
               </div>
-            )}
-          </div>
 
-          {form.nama_toko && (
+              {showDropdown && (
+                <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, maxHeight: '210px', overflowY: 'auto', background: '#fff', border: '1px solid #cbd5e1', borderRadius: '6px', boxShadow: '0 8px 20px rgba(0,0,0,0.12)', zIndex: 20, marginTop: '4px' }}>
+                  {filteredCabang.length === 0 ? (
+                    <div style={{ padding: '10px', fontSize: '12px', color: '#64748b' }}>
+                      Cabang tidak ditemukan di Master Source.
+                    </div>
+                  ) : (
+                    filteredCabang.map((c, i) => (
+                      <div
+                        key={i}
+                        onClick={() => pilihCabang(c)}
+                        style={{ padding: '8px 12px', fontSize: '12.5px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9', background: form.nama_toko === c.nama_cabang ? '#eff6ff' : '#fff' }}
+                      >
+                        <div style={{ fontWeight: '700', color: '#0f172a' }}>{c.nama_cabang}</div>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>{c.kode_toko || '-'} • {c.tipe_cabang}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {!pilihSemuaCabang && form.nama_toko && (
             <div style={{ background: '#eff6ff', padding: '8px 10px', borderRadius: '6px', fontSize: '12px', color: '#1e40af', border: '1px solid #bfdbfe' }}>
               Terpilih: <b>{form.nama_toko}</b> ({form.kode_toko})
+            </div>
+          )}
+
+          {pilihSemuaCabang && (
+            <div style={{ background: '#eff6ff', padding: '8px 10px', borderRadius: '6px', fontSize: '12px', color: '#1e40af', border: '1px solid #bfdbfe' }}>
+              Mode Massal Aktif: Jadwal akan dibuat untuk seluruh <b>{masterCabang.length} cabang</b> dari Master Source.
             </div>
           )}
 
@@ -197,13 +303,45 @@ export default function MenuJadwal() {
           </div>
 
           <button type="submit" style={{ background: '#2563eb', color: '#fff', padding: '10px', borderRadius: '6px', border: 'none', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '13px' }}>
-            <Plus size={18} /> Simpan Jadwal SO
+            <Plus size={18} /> {pilihSemuaCabang ? `Simpan Semua (${masterCabang.length} Toko)` : 'Simpan Jadwal SO'}
           </button>
         </form>
-
+        {/* DAFTAR JADWAL SO */}
         <div style={{ background: '#fff', padding: '20px', borderRadius: '10px', border: '1px solid #e2e8f0', overflowX: 'auto' }}>
-          <h3 style={{ fontWeight: 'bold', fontSize: '16px', marginBottom: '12px' }}>Daftar Jadwal SO ({jadwal.length} Toko)</h3>
-          <div style={{ minWidth: '790px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+            <h3 style={{ fontWeight: 'bold', fontSize: '16px', margin: 0 }}>
+              Daftar Jadwal SO ({jadwalFiltered.length} dari {jadwal.length} Toko)
+            </h3>
+
+            {/* Filter Ceklis Type SO */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: '#f8fafc', padding: '6px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12.5px' }}>
+              <span style={{ fontWeight: '700', color: '#475569' }}>Filter Type:</span>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer', fontWeight: '600', color: '#0f172a' }}>
+                <input
+                  type="checkbox"
+                  checked={filterTypes.length === daftarTypeSO.length}
+                  onChange={(e) => toggleSemuaType(e.target.checked)}
+                  style={{ cursor: 'pointer' }}
+                />
+                <span>Semua Type</span>
+              </label>
+
+              {daftarTypeSO.map((tipe) => (
+                <label key={tipe} style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer', color: '#334155' }}>
+                  <input
+                    type="checkbox"
+                    checked={filterTypes.includes(tipe)}
+                    onChange={() => toggleFilterType(tipe)}
+                    style={{ cursor: 'pointer' }}
+                  />
+                  <span>{tipe}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ minWidth: '830px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: gridCols, background: '#f1f5f9', padding: '10px', fontSize: '12px', fontWeight: 'bold', color: '#334155', borderRadius: '6px', gap: '6px' }}>
               <div>Store</div>
               <div>Start Date</div>
@@ -215,22 +353,44 @@ export default function MenuJadwal() {
               <div>Hapus</div>
             </div>
 
-            {jadwal.length === 0 ? (
-              <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>
-                Belum ada jadwal SO. Pilih cabang di form sebelah kiri untuk membuat jadwal.
+            {jadwalFiltered.length === 0 ? (
+              <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>
+                {jadwal.length === 0
+                  ? 'Belum ada jadwal SO. Pilih cabang di form sebelah kiri untuk membuat jadwal.'
+                  : 'Tidak ada jadwal yang sesuai dengan pilihan filter Type SO di atas.'}
               </div>
             ) : (
-              jadwal.map(item => (
+              jadwalFiltered.map(item => (
                 <div key={item.id} style={{ display: 'grid', gridTemplateColumns: gridCols, padding: '10px', fontSize: '13px', borderBottom: '1px solid #e2e8f0', alignItems: 'center', gap: '6px' }}>
                   <div>
                     <div style={{ fontWeight: '700', color: '#0f172a' }}>{item.nama_toko}</div>
                     <div style={{ fontSize: '11px', color: '#64748b' }}>{item.kode_toko}</div>
                   </div>
-                  <div style={{ fontSize: '12px' }}>{item.tanggal_plan}</div>
-                  <div style={{ fontSize: '12px' }}>{item.tanggal_selesai || item.tanggal_plan}</div>
+
+                  {/* Edit Langsung Start Date */}
+                  <div>
+                    <input
+                      type="date"
+                      value={item.tanggal_plan || ''}
+                      onChange={(e) => ubahTanggal(item.id, 'tanggal_plan', e.target.value, item)}
+                      style={{ width: '100%', padding: '4px 5px', fontSize: '11.5px', border: '1px solid #cbd5e1', borderRadius: '5px', color: '#0f172a', background: '#fff' }}
+                    />
+                  </div>
+
+                  {/* Edit Langsung Due Date */}
+                  <div>
+                    <input
+                      type="date"
+                      value={item.tanggal_selesai || item.tanggal_plan || ''}
+                      min={item.tanggal_plan || ''}
+                      onChange={(e) => ubahTanggal(item.id, 'tanggal_selesai', e.target.value, item)}
+                      style={{ width: '100%', padding: '4px 5px', fontSize: '11.5px', border: '1px solid #cbd5e1', borderRadius: '5px', color: '#0f172a', background: '#fff' }}
+                    />
+                  </div>
+
                   <div style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>{hitungDurasi(item.tanggal_plan, item.tanggal_selesai)}</div>
                   <div>
-                    <span style={{ background: '#eef2ff', color: '#4f46e5', padding: '3px 7px', borderRadius: '6px', fontSize: '11px', fontWeight: '600' }}>
+                    <span style={{ background: item.jenis_so === 'Self SO' ? '#fef3c7' : '#eef2ff', color: item.jenis_so === 'Self SO' ? '#b45309' : '#4f46e5', padding: '3px 7px', borderRadius: '6px', fontSize: '11px', fontWeight: '600' }}>
                       {item.jenis_so}
                     </span>
                   </div>
